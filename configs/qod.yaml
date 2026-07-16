@@ -1,0 +1,19 @@
+{
+  "version": "v1.0.0",
+  "quality_profiles": {
+    "low": {"width": 1280, "height": 720, "fps": 10},
+    "high": {"width": 1920, "height": 1080, "fps": 15}
+  },
+  "rules": {
+    "low_plate_conf": 0.55,
+    "small_plate_ratio": 0.005,
+    "blur_variance": 80.0,
+    "behavior_conf_low": 0.45,
+    "behavior_conf_high": 0.65,
+    "ocr_conf_stable": 0.75,
+    "ocr_conf_instability": 0.85
+  },
+  "burst_seconds": 3.0,
+  "cooldown_seconds": 5.0,
+  "max_concurrent_bursts": 1
+}

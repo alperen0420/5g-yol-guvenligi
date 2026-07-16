@@ -1,0 +1,21 @@
+{
+  "version": "v1.2.0",
+  "task": "behavior",
+  "classes": ["normal", "smoking", "phone_call"],
+  "model": {
+    "backbone": "tsm_resnet18",
+    "image_size": 224,
+    "clip_length": 8,
+    "frame_stride": 2,
+    "pretrained": true
+  },
+  "training": {
+    "epochs": 25,
+    "batch_size": 8,
+    "learning_rate": 0.0003,
+    "device": "cuda"
+  },
+  "artifacts": {
+    "output_dir": "artifacts/models/behavior_classifier/v1.2.0"
+  }
+}

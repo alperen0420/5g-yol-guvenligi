@@ -1,0 +1,26 @@
+name: contract-tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install test dependencies
+        run: python -m pip install pytest==9.0.2 pydantic==2.12.5 PyYAML==6.0.3
+      - name: Validate project contract
+        run: python scripts/validate_contract.py
+      - name: Run delivery contract tests
+        run: >-
+          python -m pytest
+          tests/test_delivery_entrypoint.py
+          tests/test_teknofest_results.py
+          tests/test_docker_delivery_contract.py
+          tests/test_cigarette_roi.py
+          -q

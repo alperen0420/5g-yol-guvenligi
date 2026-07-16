@@ -1,0 +1,19 @@
+{
+  "version": "v1.1.0",
+  "task": "plate_ocr",
+  "charset": "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ皖沪津渝冀晋蒙辽吉黑苏浙京闽赣鲁豫鄂湘粤桂琼川贵云藏陕甘青宁新警学O",
+  "model": {
+    "image_height": 48,
+    "image_width": 160,
+    "hidden_size": 256
+  },
+  "training": {
+    "epochs": 30,
+    "batch_size": 32,
+    "learning_rate": 0.001,
+    "device": "cuda"
+  },
+  "artifacts": {
+    "output_dir": "artifacts/models/plate_ocr/v1.1.0"
+  }
+}

@@ -1,0 +1,416 @@
+{
+  "version": "v1.3.0",
+  "tracker_backend": "bytetrack",
+  "ocr_backend": "paddleocr_onnx",
+  "pipeline": {
+    "sample_every_n_frames": 3,
+    "max_analyzed_tracks_per_frame": 3,
+    "ocr_stride": 2,
+    "low_quality": {"width": 1280, "height": 720},
+    "high_quality": {"width": 1920, "height": 1080}
+  },
+  "supporting_schedule": {
+    "face_orientation_interval_frames": 6,
+    "face_orientation_promotion_interval_frames": 3,
+    "fatigue_interval_frames": 3,
+    "fatigue_promotion_interval_frames": 3,
+    "cabin_interval_frames": 8,
+    "cabin_promotion_interval_frames": 8,
+    "support_promotion_seconds": 1.5,
+    "new_track_boost_seconds": 1.0,
+    "cabin_cache_ttl_seconds": 0.6,
+    "cabin_cache_max_vehicle_area_ratio": 2.25
+  },
+  "plate_schedule": {
+    "lock_window_frames": 4,
+    "lock_min_same_text_count": 3,
+    "lock_min_avg_confidence": 0.85,
+    "lock_min_bbox_iou": 0.6,
+    "unlock_min_confidence": 0.70,
+    "locked_plate_interval_frames": 3,
+    "locked_ocr_interval_frames": 6
+  },
+  "vehicle_detector": {
+    "model_path": "yolov8s.pt",
+    "score_threshold": 0.28,
+    "image_size": 960,
+    "class_names": ["car", "truck", "bus", "motorcycle"]
+  },
+  "vehicle_type_classifier": {
+    "enabled": true,
+    "model_id": "Jordo23/vehicle-classifier",
+    "body_type_labels_path": "configs/vehicle_body_type_labels.csv",
+    "min_confidence": 0.05,
+    "coarse_truck_fallback_max_confidence": 0.45,
+    "run_interval_frames": 8,
+    "classify_vehicle_labels": ["car", "truck"],
+    "_note": "Car/truck crop'lari icin Jordo23 modelinden body-style tahmini yapar: sedan, suv, hatchback, pickup, van, coupe vb. Raw marka/model label'i event'e yazilmaz; sadece temiz tur alanlari saklanir."
+  },
+  "vehicle_color_classifier": {
+    "enabled": true,
+    "model_path": "artifacts/models/vehicle_color_classifier/yolov8n_cls_v1/best.pt",
+    "image_size": 224,
+    "min_confidence": 0.05,
+    "_note": "Arac crop'u uzerinde YOLOv8n classification ile renk tahmini yapar; modelin English class'lari resmi renk semasina gruplanir (yellow/gold->sari, silver/gray->gri vb.)."
+  },
+  "plate_detector": {
+    "model_path": "artifacts/models/plate_detector/ready/license_plate_yolov11s_morsetechlab.pt",
+    "score_threshold": 0.22,
+    "image_size": 736
+  },
+  "driver_anchor": {
+    "model_path": "artifacts/models/driver_anchor/insightface/models/buffalo_l/det_10g.onnx",
+    "min_confidence": 0.35,
+    "rescue_min_confidence": 0.25,
+    "image_size": 640,
+    "hold_frames": 1,
+    "min_vehicle_visible_ratio": 0.85,
+    "face_search_top_offset_ratio": 0.02,
+    "face_search_height_ratio": 0.56,
+    "face_search_side_margin_ratio": 0.04,
+    "min_face_area_ratio": 0.0012,
+    "max_face_center_y_ratio": 0.62,
+    "exit_edge_margin_ratio": 0.03,
+    "exit_previous_iou_min": 0.10,
+    "exit_face_min_confidence": 0.50,
+    "min_single_face_right_ratio": 0.46,
+    "previous_face_keep_iou_min": 0.12,
+    "max_face_jump_x_ratio": 0.18,
+    "max_face_jump_y_ratio": 0.16,
+    "selection_weights": {
+      "right_bias": 0.34,
+      "previous_iou": 0.48,
+      "face_size": 0.10,
+      "upper_position": 0.08
+    },
+    "action_zone": {
+      "width_multiplier": 2.0,
+      "height_multiplier": 2.4,
+      "vertical_shift": 0.12
+    }
+  },
+  "face_orientation": {
+    "model_family": "sixdrepnet",
+    "model_path": "artifacts/models/face_orientation/6DRepNet_300W_LP_AFLW2000.pth",
+    "interval_seconds": 0.5,
+    "yaw_front_threshold_deg": 40.0,
+    "yaw_center_bias_deg": 0.0,
+    "yaw_right_extra_threshold_deg": 12.0,
+    "face_expand_ratio": 0.50,
+    "smoothing_frames": 2,
+    "attention_off_center_min_duration_s": 1.5,
+    "attention_min_vehicle_area_ratio": 0.02,
+    "looking_back_min_yaw_deg": 70.0,
+    "looking_back_min_duration_s": 1.0
+  },
+  "fatigue": {
+    "model_family": "mediapipe_face_landmarker",
+    "model_path": "artifacts/models/fatigue/mediapipe/face_landmarker.task",
+    "face_expand_ratio": 0.35,
+    "min_face_detection_confidence": 0.5,
+    "min_face_presence_confidence": 0.5,
+    "min_tracking_confidence": 0.5,
+    "eye_closed_threshold": 0.62,
+    "perclos_window_seconds": 5.0,
+    "min_perclos_samples": 4,
+    "yellow_perclos_threshold": 0.30,
+    "red_perclos_threshold": 0.35,
+    "yellow_closure_ms": 600,
+    "red_closure_ms": 800,
+    "yawning_mouth_open_threshold": 0.30,
+    "yawning_window_frames": 5,
+    "yawning_required_hits": 2
+  },
+  "driver_action_classifier": {
+    "enabled": true,
+    "model_path": "artifacts/models/driver_action_classifier/statefarm_mobilenetv3_small/best.pth",
+    "run_interval_frames": 3,
+    "window_frames": 5,
+    "required_hits": 2,
+    "class_aliases": {
+      "driver_drinking": "water_drinking"
+    },
+    "_note": "Ust-kabin/onsofor ROI'sinde MobileNetV3-small action classifier yalniz su_icme destek sinyali icin kullanilir. arkaya_bakma yuz yonunden uretilir."
+  },
+  "scene_geometry": {
+    "calibration_bootstrap_frames": 60,
+    "live_calibration_bootstrap_frames": 8,
+    "live_min_calibration_confidence": 0.75,
+    "live_max_calibration_attempts": 4,
+    "min_calibration_confidence": 0.55
+  },
+  "kinematics": {
+    "trajectory_history_frames": 24,
+    "speed_window_frames": 6,
+    "contact_point_window_frames": 3,
+    "max_valid_speed_kmh": null,
+    "road_plane_track": {
+      "enabled": true,
+      "min_calibration_confidence": 0.70,
+      "min_observations": 3,
+      "window_s": 0.9,
+      "min_duration_s": 0.3,
+      "min_displacement_m": 0.25,
+      "max_segment_ratio": 2.5,
+      "max_speed_kmh": 30.0,
+      "fallback_after_no_plate_ms": 1500.0,
+      "_note": "Ana hiz kaynagi plaka-metriktir. Road-plane yalniz track boyunca plaka hic tespit edilmediyse ve fallback_after_no_plate_ms kadar bekledikten sonra devreye girer. Plaka bir kez gorulduyse road-plane o track icin kapanir; gate/varsayimsal arac-boyu hizi uretilmez."
+    },
+    "side_profile_metric": {
+      "enabled": true,
+      "min_observations": 3,
+      "window_s": 0.9,
+      "min_duration_s": 0.25,
+      "min_displacement_car_lengths": 0.30,
+      "min_aspect_ratio": 1.15,
+      "min_horizontal_motion_ratio": 4.0,
+      "max_bottom_drift_ratio": 0.08,
+      "max_height_cv": 0.18,
+      "max_width_cv": 0.25,
+      "max_segment_ratio": 2.2,
+      "background_samples": 16,
+      "motion_threshold": 22,
+      "roi_expand_x": 0.9,
+      "roi_expand_y": 0.25,
+      "min_motion_area": 1000,
+      "min_motion_width_ratio": 1.15,
+      "max_speed_kmh": 130.0,
+      "vehicle_lengths_m": {
+        "car": 4.5,
+        "truck": 8.0,
+        "bus": 12.0,
+        "motorcycle": 2.1
+      },
+      "_note": "Plaka hic gorulmeyen ve road-plane kalibrasyonu olmayan yandan gecislerde kullanilir. Olcek detector kutusundan degil background/frame-diff hareket zarfindan alinir; detector kutusu yalniz arama bolgesidir. Hareket zarfi yoksa, frame kenarina kirpilmissa, yatay hareket baskin degilse veya segment hizi tutarsizsa fail-closed kalir."
+    },
+    "plate_metric": {
+      "enabled": true,
+      "focal_px": null,
+      "focal_calibration_frame_width_px": null,
+      "default_horizontal_fov_deg": 45.0,
+      "plate_width_m": 0.520,
+      "plate_width_m_by_vehicle": {
+        "car": 0.520,
+        "truck": 0.520,
+        "bus": 0.520,
+        "motorcycle": 0.240
+      },
+      "min_plate_width_px": 28.0,
+      "min_plate_aspect_ratio": 2.0,
+      "max_plate_aspect_ratio": 8.5,
+      "window_s": 0.6,
+      "min_observations": 8,
+      "min_windows": 3,
+      "history_seconds": 2.5,
+      "require_gradient_refine": false,
+      "short_window_enabled": true,
+      "short_min_observations": 4,
+      "short_min_duration_s": 0.30,
+      "short_max_segment_ratio": 2.0,
+      "reuse_ttl_ms": 800.0,
+      "hold_ttl_ms": 7000.0,
+      "hold_decay_ms": 2500.0,
+      "max_speed_kmh": 200.0,
+      "auto_focal": {
+        "enabled": true,
+        "_note": "focal_px null ise runtime odak uzakligini video basina ortogonal kacis noktalarindan tahmin eder. Guvenilir sahne cizgisi yetersizse plate-metric hiz hesabi explicit ortalama kamera profili olarak default_horizontal_fov_deg degerini kullanir."
+      },
+      "_note": "focal_px kamera ve cozunurluge baglidir. Canonical hiz politikasi: explicit focal_px varsa onu kullanir; yoksa video basina auto_focal tahmini yapar; bu da guvenilir degilse default_horizontal_fov_deg=45 ortalama kamera profilini kullanir. Plaka goruldugunde plate-metric hiz onceliklidir: varsa sub-pixel gradient genisligi, yoksa detector bbox/oriented seed genisligi kullanilir. short_window ancak temiz zaman damgali en az dort plaka olcumunden sonra hiz uretir; yeterli gozlem varsa full-window tercih edilir. Track boyunca plaka hic gorulmezse side_profile_metric/road_plane_track hiz tahmini yapabilir. plate_width_m varsayilan otomobil plaka genisligidir; motorcycle icin plate_width_m_by_vehicle uzerinden 0.240 m kullanilir."
+    }
+  },
+  "derived_label_rules": {
+    "dangerous_driving_speed_threshold_kmh": 12.0,
+    "_dangerous_speed_note": "Sahneye gore ayarlanabilir esik (park alani ~8, sehir-ici ~12, otoyol ~25 km/h). dangerous_driving icin GEREKLI kosuldur ama TEK BASINA YETERLI DEGILDIR: ayrica suregen weaving/motion isareti gerekir. Dikkat, kabin, yorgunluk, telefon ve sigara atomik risk sinyalleridir; safety_risk ust etiketi bunlari kapsar.",
+    "dangerous_driving_min_duration_s": 0.3,
+    "_dangerous_duration_note": "dangerous_driving SUREGEN olmali: hiz-kapisi + weaving/motion kosulu bir track'te bu sure boyunca KESINTISIZ surmeden tehlikeli onaylanmaz. Esik 0.3s: tek-kare/iki-kare gurultuyu eler, kisa sureli pervasiz sag-sol manevralari ise bastirmaz. Dikkat/kabin/yorgunluk sinyali dangerous_driving'i degil safety_risk ust etiketini tetikler.",
+    "aggregate_risk_label": "safety_risk",
+    "aggregate_risk_sources": [
+      "phone_call",
+      "smoking",
+      "cabin_distraction_present",
+      "driver_attention_off_center",
+      "driver_eye_fatigue_risk",
+      "looking_back",
+      "water_drinking",
+      "driver_yawning",
+      "dangerous_driving"
+    ],
+    "_aggregate_risk_note": "Iki katmanli etiketleme: atomik etiketler aynen kalir; aggregate_risk_label, atomik risklerden en az biri varsa runtime icinde ek kanit etiketi olarak uretilir. Resmi cikti exporter'i yalniz teslim semasinda tanimli atomik etiketleri disari aktarir.",
+    "weaving": {
+      "enabled": true,
+      "min_reversals": 3,
+      "amplitude_car_widths": 0.6,
+      "smooth_window": 7,
+      "heading_enabled": true,
+      "heading_window_ms": 900,
+      "heading_min_delta_deg": 4.0,
+      "heading_min_amplitude_deg": 12.0,
+      "heading_min_flips": 2,
+      "heading_hold_ms": 700,
+      "rapid_swerving": {
+        "enabled": true,
+        "window_ms": 1800,
+        "min_step_car_widths": 0.01,
+        "min_window_amplitude_car_widths": 0.30,
+        "min_flips": 2,
+        "hold_ms": 900,
+        "max_width_change_ratio": 0.20,
+        "edge_margin_ratio": 0.05,
+        "_note": "Kisa suredeki hizli sag-sol kirma icin track bbox merkezinin arac-genisligi ile normalize edilmis yanal hareketi kullanilir. Mutlak piksel esigi yoktur; farkli cozunurluk/mesafe kosullarinda daha dayanirli olmasi icin min_step_car_widths ve min_window_amplitude_car_widths birlikte uygulanir. Arac kadrajin yatay kenarlarina %5'ten fazla yaklasmissa rapid kanal fail-closed kalir; cikis/kirilma bbox jitter'i tehlikeli surus uretmez."
+      },
+      "_note": "Pervasiz/savrukluk: arac hizi tehlikeli esigi (>=12 km/h) asarken yanal konum (bbox merkezi / bbox genisligi = arac-genisligi birimi) surekli yon degistirirse (>=min_reversals belirgin salinim, her biri >amplitude_car_widths) dangerous_driving tetiklenir. Hiz-kapisi dusuk-hiz park manevrasini eler (zigzag ama yavas => sayilmaz). Dikkat/kabin/yorgunluk ile OR'lanmaz; bu sinyaller safety_risk ust etiketinde birlesir."
+    }
+  },
+  "phone_detector": {
+    "model_path": "artifacts/models/phone_detector/ultralytics/yolo26m.pt",
+    "score_threshold": 0.40,
+    "image_size": 640,
+    "class_name": "cell phone",
+    "required_hits": 1,
+    "window_frames": 4
+  },
+  "weather_classifier": {
+    "enabled": true,
+    "model_path": "artifacts/models/weather_classifier/open_road_weather_v1/best.pt",
+    "score_threshold": 0.60,
+    "image_size": 224,
+    "required_hits": 2,
+    "window_frames": 5,
+    "run_interval_frames": 12,
+    "class_names": ["clear", "rainy", "snowy"],
+    "class_aliases": {},
+    "_note": "Sahne genelinde acik yol hava sinyali uretir. behavior_label degismez; sonuc derived_labels/evidence icinde weather:clear, weather:rainy, weather:snowy veya weather:unknown olarak tasinir."
+  },
+  "pose_estimator": {
+    "enabled": true,
+    "model_path": "artifacts/models/pose/yolo11n-pose.pt",
+    "score_threshold": 0.25,
+    "image_size": 640,
+    "phone_call": {
+      "enabled": true,
+      "wrist_ear_ratio": 0.85,
+      "raised_margin": 1.0,
+      "same_side_only": true,
+      "ear_nose_margin": 0.85,
+      "min_nose_ratio": 0.5,
+      "required_hits": 3,
+      "window_frames": 20,
+      "cabin_height_ratio": 0.80,
+      "min_keypoint_conf": 0.25,
+      "_note": "Telefon konusmasi el-kulak jesti ile tespit edilir (nesne dedektoru telefonu goremedigi/yuz capasi olmadigi durumlar icin). Kriter: ayni-taraf bilek<->kulak mesafesi kafa boyutuna gore <0.85, bilek kulaktan en fazla 1.0 kafa boyu asagida, VE bilek kulaga buruna oldugundan daha yakin (ear<=0.85*nose; el-agiz=sigara jestini ayirir). Karar cok-kareli kanit penceresiyle (required_hits/window_frames) sertlestirilir; tek-kare jest gurultusu etiket uretmez."
+    },
+    "smoking": {
+      "enabled": true,
+      "detector_threshold": 0.12,
+      "cig_threshold": 0.30,
+      "required_hits": 6,
+      "window_frames": 8,
+      "mouth_box_scale": 0.7,
+      "mouth_down_shift": 0.25,
+      "_note": "Sigara icin pose-burun keypoint'ine bagli DAR agiz ROI'sinde cigarette tespiti. Yuz capasina bagimli kaba ROI sigarayi kacirabiliyordu; dar ROI sigarayi imgsz'ye gore buyutur ve kulaktaki eli disladigi icin el-kulak (telefon) FP'lerini azaltir. cig_threshold=0.30 + required_hits=6 (pencere 8): telefon/el-yuz kaynakli kisa FP'leri eler; ikincil sigara etiketi yalniz suregelen pose-agiz kaniti varsa eklenir. Esik 0.40'a cikarilirsa zayif gercek sigaralar kacar."
+    },
+    "_note": "YOLO-pose ile surucu jest tespiti. phone_call: el-kulak (konusma). smoking: pose-agiz ROI'sinde cigarette (yuz-capasi yoldan bagimsiz, ek sinyal olarak OR'lanir)."
+  },
+  "smoking_detector": {
+    "model_family": "local_yolo",
+    "model_path": "artifacts/models/cigarette_detector/local/cigarette_full_clean_gpu_best.pt",
+    "score_threshold": 0.40,
+    "image_size": 512,
+    "required_hits": 3,
+    "window_frames": 5,
+    "roi_hold_frames": 2,
+    "_note": "precision-first: cigarette dedektoru el-yuz/telefon jesti kaynakli kisa yanlis pozitifleri sureklilik kapisiyla eler. required_hits=3 gecici 1-2 karelik sinyalleri bastirir; kisa veya kismi gorunen sigara vakalarinda recall sinirli olabilir."
+  },
+  "cabin_object_detector": {
+    "model_path": "yolov8s-world.pt",
+    "score_threshold": 0.25,
+    "drinking_object_score_threshold": 0.08,
+    "image_size": 768,
+    "prompts": [
+      "bottle",
+      "water bottle",
+      "plastic bottle",
+      "drinking bottle",
+      "hand holding bottle",
+      "cup",
+      "can",
+      "bag",
+      "backpack",
+      "handbag",
+      "tissue box",
+      "tablet",
+      "laptop",
+      "computer",
+      "laptop computer",
+      "notebook computer",
+      "plush toy",
+      "teddy bear",
+      "stuffed animal",
+      "jacket",
+      "umbrella"
+    ],
+    "blacklist": [
+      "cell phone",
+      "phone",
+      "smartphone",
+      "cigarette",
+      "person",
+      "face",
+      "hand"
+    ],
+    "disabled_labels": [
+      "cabin:child_seat",
+      "cabin:helmet",
+      "cabin:box",
+      "cabin:book",
+      "cabin:paper"
+    ],
+    "min_stable_frames": 3,
+    "label_min_stable_frames": {
+      "cabin:toy": 1
+    },
+    "exclusion_iou_threshold": 0.15,
+    "max_box_area_ratio": 0.20,
+    "max_box_width_ratio": 0.55,
+    "max_box_height_ratio": 0.55
+  },
+  "tracker": {
+    "track_high_thresh": 0.50,
+    "track_low_thresh": 0.10,
+    "new_track_thresh": 0.60,
+    "match_thresh": 0.80,
+    "track_buffer": 30,
+    "max_candidates_per_frame": 5,
+    "min_vehicle_area_ratio": 0.004,
+    "motion_window_frames": 8,
+    "activation_displacement_px": 12,
+    "activation_velocity_px": 5,
+    "stationary_displacement_px": 4,
+    "warmup_hits": 1,
+    "lost_ttl_frames": 8,
+    "active_hold_stationary_frames": 80,
+    "weights": {"motion": 0.45, "area": 0.20, "center": 0.20, "confidence": 0.15}
+  },
+  "ocr_consensus": {
+    "det_model_path": "artifacts/models/ocr/paddle/ch_PP-OCRv5_server_det.onnx",
+    "rec_model_path": "artifacts/models/ocr/paddle/ch_PP-OCRv5_rec_server_infer.onnx",
+    "rec_char_dict_path": "artifacts/models/ocr/paddle/ppocrv5_dict.txt",
+    "allowlist": "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    "min_text_length": 5,
+    "max_text_length": 9,
+    "min_confidence": 0.25,
+    "bbox_expand_ratio": 0.12,
+    "clahe_clip_limit": 2.0,
+    "bilateral_diameter": 5,
+    "upscale_factor": 2.0,
+    "window_frames": 7
+  },
+  "debug": {
+    "enabled": true,
+    "overlay": {
+      "draw_driver_roi": true,
+      "draw_inset": true
+    }
+  },
+  "qod_config": "configs/qod.yaml"
+}
