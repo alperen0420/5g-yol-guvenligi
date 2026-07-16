@@ -3,19 +3,13 @@
 from __future__ import annotations
 
 import argparse
-import base64
 import csv
-import io
-import json
-import subprocess
-import tempfile
 import re
 from dataclasses import dataclass
 from pathlib import Path
 
 import cv2
 import numpy as np
-import requests
 from PIL import Image
 
 from pipeline.env import create_onnxruntime_session
@@ -1338,160 +1332,6 @@ class FaceAnchorModel:
                 )
             )
         return detections
-
-
-class RoboflowSmokingDetectorModel:
-    def __init__(
-        self,
-        *,
-        api_key: str,
-        workspace: str,
-        project: str,
-        version: int,
-        confidence: int,
-        overlap: int,
-        api_url: str,
-        api_resolve: str | None = None,
-        verify_ssl: bool = True,
-    ) -> None:
-        self.api_key = api_key
-        self.workspace = workspace
-        self.project = project
-        self.version = version
-        self.confidence = confidence
-        self.overlap = overlap
-        self.api_url_base = api_url.rstrip("/")
-        self.api_resolves = [item.strip() for item in (api_resolve or "").split(",") if item.strip()]
-        self.verify_ssl = verify_ssl
-        self.score_threshold = confidence / 100.0
-
-    def _predict_png_path(self, image_path: Path) -> list[dict[str, object]]:
-        with Image.open(image_path).convert("RGB") as image:
-            buffered = io.BytesIO()
-            image.save(buffered, format="PNG")
-        img_str = base64.b64encode(buffered.getvalue()).decode("ascii")
-        params = {
-            "api_key": self.api_key,
-            "name": "YOUR_IMAGE.png",
-            "overlap": str(self.overlap),
-            "confidence": str(self.confidence),
-            "stroke": "1",
-            "labels": "false",
-            "format": "json",
-        }
-        request_url = requests.Request(
-            "POST",
-            f"{self.api_url_base}/{self.project}/{self.version}",
-            params=params,
-        ).prepare().url
-        if request_url is None:
-            raise ModelArtifactError("Roboflow request URL olusturulamadi.")
-        if self.api_resolves:
-            with tempfile.NamedTemporaryFile("w", suffix=".b64.txt", delete=False, encoding="ascii") as payload_file:
-                payload_file.write(img_str)
-                payload_path = Path(payload_file.name)
-            last_error: subprocess.CalledProcessError | None = None
-            try:
-                for resolve_entry in self.api_resolves:
-                    command = [
-                        "curl.exe",
-                        "--silent",
-                        "--show-error",
-                        "--http1.1",
-                        "--request",
-                        "POST",
-                        "--url",
-                        request_url,
-                        "--header",
-                        "Content-Type: application/x-www-form-urlencoded",
-                        "--data-binary",
-                        f"@{payload_path}",
-                        "--resolve",
-                        resolve_entry,
-                    ]
-                    if not self.verify_ssl:
-                        command.append("--insecure")
-                    result = subprocess.run(command, text=True, capture_output=True)
-                    if result.returncode == 0:
-                        payload = json.loads(result.stdout)
-                        break
-                    last_error = subprocess.CalledProcessError(
-                        result.returncode,
-                        command,
-                        output=result.stdout,
-                        stderr=result.stderr,
-                    )
-                else:
-                    if last_error is not None:
-                        raise last_error
-                    raise ModelArtifactError("Roboflow smoking request basarisiz oldu.")
-            finally:
-                payload_path.unlink(missing_ok=True)
-        else:
-            response = requests.post(
-                request_url,
-                data=img_str,
-                headers={"Content-Type": "application/x-www-form-urlencoded"},
-                timeout=120,
-                verify=self.verify_ssl,
-            )
-            response.raise_for_status()
-            payload = response.json()
-        cleaned: list[dict[str, object]] = []
-        for prediction in payload.get("predictions", []):
-            cleaned.append(
-                {
-                    "x": float(prediction["x"]),
-                    "y": float(prediction["y"]),
-                    "width": float(prediction["width"]),
-                    "height": float(prediction["height"]),
-                    "confidence": float(prediction["confidence"]),
-                    "class": str(prediction.get("class", "cigarette")),
-                }
-            )
-        return cleaned
-
-    def predict_roi(self, frame, roi_bbox: BoundingBox | None) -> list[ObjectDetectionResult]:  # noqa: ANN001
-        if roi_bbox is None:
-            return []
-        crop = frame[roi_bbox.y_min:roi_bbox.y_max, roi_bbox.x_min:roi_bbox.x_max]
-        if crop.size == 0:
-            return []
-        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp_file:
-            tmp_path = Path(tmp_file.name)
-        try:
-            cv2.imwrite(str(tmp_path), crop)
-            predictions = self._predict_png_path(tmp_path)
-        finally:
-            tmp_path.unlink(missing_ok=True)
-        results: list[ObjectDetectionResult] = []
-        for prediction in predictions:
-            confidence = float(prediction["confidence"])
-            if confidence < self.score_threshold:
-                continue
-            x = float(prediction["x"])
-            y = float(prediction["y"])
-            width = float(prediction["width"])
-            height = float(prediction["height"])
-            rel_bbox = BoundingBox(
-                x_min=max(0, int(round(x - (width / 2.0)))),
-                y_min=max(0, int(round(y - (height / 2.0)))),
-                x_max=max(1, int(round(x + (width / 2.0)))),
-                y_max=max(1, int(round(y + (height / 2.0)))),
-            )
-            results.append(
-                ObjectDetectionResult(
-                    label=str(prediction["class"]),
-                    confidence=confidence,
-                    bbox=BoundingBox(
-                        x_min=roi_bbox.x_min + rel_bbox.x_min,
-                        y_min=roi_bbox.y_min + rel_bbox.y_min,
-                        x_max=roi_bbox.x_min + rel_bbox.x_max,
-                        y_max=roi_bbox.y_min + rel_bbox.y_max,
-                    ),
-                )
-            )
-        return results
 
 
 class LocalSmokingDetectorModel:

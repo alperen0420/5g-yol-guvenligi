@@ -136,9 +136,7 @@ def check_environment(project_root: str | Path) -> dict[str, object]:
         _probe_module("lap"),
         _probe_module("onnxruntime"),
         _probe_alias("onnx_paddleocr", "onnx_ocr"),
-        _probe_module("roboflow"),
         _probe_module("numpy"),
-        _probe_module("pandas"),
         _probe_module("yaml"),
         _probe_module("pydantic"),
     ]

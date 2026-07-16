@@ -978,7 +978,7 @@ def test_offline_pipeline_uses_direct_phone_evidence_to_override_classifier(tmp_
     assert any("phone_call" in record.derived_labels for record in evidence)
 
 
-def test_offline_pipeline_uses_roboflow_cigarette_for_smoking(tmp_path: Path) -> None:
+def test_offline_pipeline_uses_local_cigarette_detector_for_smoking(tmp_path: Path) -> None:
     video_path = tmp_path / "video_smoking.mp4"
     _write_video(video_path)
     pipeline = _build_pipeline(
