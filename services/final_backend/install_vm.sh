@@ -19,6 +19,12 @@ sudo install -d -m 0750 -o "$USER" -g "$USER" /data/final-backend /data/final-ba
 sudo install -m 0644 \
   services/final_backend/final-backend@.service \
   /etc/systemd/system/final-backend@.service
+if getent group docker >/dev/null; then
+  sudo usermod -aG docker "$USER"
+else
+  echo "Docker grubu bulunamadi; Docker Engine kurulumunu denetleyin." >&2
+  exit 1
+fi
 sudo systemctl daemon-reload
 sudo systemctl enable "final-backend@${USER}.service"
 

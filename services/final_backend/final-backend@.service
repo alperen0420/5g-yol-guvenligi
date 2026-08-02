@@ -7,6 +7,7 @@ Wants=docker.service network-online.target
 Type=simple
 User=%i
 Group=%i
+SupplementaryGroups=docker
 WorkingDirectory=/home/%i/5g-yol-guvenligi
 Environment=PYTHONUNBUFFERED=1
 ExecStart=/home/%i/5g-yol-guvenligi/services/final_backend/run.sh
