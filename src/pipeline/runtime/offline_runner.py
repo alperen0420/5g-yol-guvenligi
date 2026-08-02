@@ -5338,6 +5338,7 @@ def run_offline_pipeline(
     model_cache: RuntimeModelCache | None = None,
     calibration_mode: Literal["blocking", "none", "async"] = "blocking",
 ) -> None:
+    owns_runtime_cache = model_cache is None
     runtime_cache = model_cache or RuntimeModelCache(project_root=Path.cwd(), config_path=config_path)
     bundle = runtime_cache.get_bundle(config_path)
     config = bundle.config
@@ -5581,11 +5582,20 @@ def run_offline_pipeline(
         async_scene_max_attempts=int(scene_geometry_config.get("live_max_calibration_attempts", 4)),
         ocr_consensus_window_frames=int(ocr_config["window_frames"]),
     )
-    events, evidence_records = pipeline.process_video(
-        input_path,
-        event_callback=event_callback,
-        collect_annotations=collect_annotations,
-    )
+    try:
+        events, evidence_records = pipeline.process_video(
+            input_path,
+            event_callback=event_callback,
+            collect_annotations=collect_annotations,
+        )
+    finally:
+        if owns_runtime_cache:
+            close_model = getattr(bundle.fatigue_model, "close", None)
+            if callable(close_model):
+                try:
+                    close_model()
+                except Exception:  # noqa: BLE001 - cleanup must not mask inference failures.
+                    pass
     output_dir.mkdir(parents=True, exist_ok=True)
     write_jsonl(output_dir / "events.jsonl", events)
     write_jsonl(output_dir / "evidence.jsonl", evidence_records)

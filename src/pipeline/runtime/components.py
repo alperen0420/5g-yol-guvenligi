@@ -1403,6 +1403,15 @@ class MediaPipeFaceFatigueModel:
             )
         )
 
+    def close(self) -> None:
+        """Release MediaPipe resources before interpreter shutdown."""
+
+        landmarker = getattr(self, "landmarker", None)
+        if landmarker is None:
+            return
+        self.landmarker = None
+        landmarker.close()
+
     def _expanded_face_bbox(
         self,
         face_bbox: BoundingBox,
@@ -1428,7 +1437,7 @@ class MediaPipeFaceFatigueModel:
         timestamp_ms: int,
         region_bbox: BoundingBox | None = None,
     ) -> FaceFatigueResult | None:  # noqa: ANN001
-        if face_bbox is None:
+        if face_bbox is None or self.landmarker is None:
             return None
         crop_bbox = self._expanded_face_bbox(face_bbox, frame.shape, region_bbox=region_bbox)
         crop = frame[crop_bbox.y_min:crop_bbox.y_max, crop_bbox.x_min:crop_bbox.x_max]

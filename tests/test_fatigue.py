@@ -1,4 +1,25 @@
+from pipeline.runtime.components import MediaPipeFaceFatigueModel
 from pipeline.runtime.fatigue import GREEN, RED, YELLOW, build_fatigue_state, update_fatigue_metrics
+
+
+class _FakeLandmarker:
+    def __init__(self) -> None:
+        self.close_calls = 0
+
+    def close(self) -> None:
+        self.close_calls += 1
+
+
+def test_mediapipe_fatigue_model_close_is_idempotent() -> None:
+    model = MediaPipeFaceFatigueModel.__new__(MediaPipeFaceFatigueModel)
+    landmarker = _FakeLandmarker()
+    model.landmarker = landmarker
+
+    model.close()
+    model.close()
+
+    assert landmarker.close_calls == 1
+    assert model.landmarker is None
 
 
 def test_eye_closed_mean_and_perclos_window() -> None:
