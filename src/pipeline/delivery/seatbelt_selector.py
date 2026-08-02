@@ -592,8 +592,26 @@ def _classify_crops(
     class_names: dict[int, str],
     crops: list[Any],
 ) -> list[dict[str, Any]]:
-    results = classifier.predict(crops, imgsz=320, batch=min(32, len(crops)), verbose=False)
+    device_name, use_half = _ultralytics_device_options()
+    results = classifier.predict(
+        crops,
+        imgsz=320,
+        batch=min(32, len(crops)),
+        device=device_name,
+        half=use_half,
+        verbose=False,
+    )
     return [_classification_probability(result, class_names) for result in results]
+
+
+def _ultralytics_device_options() -> tuple[str, bool]:
+    try:
+        import torch
+    except ModuleNotFoundError:
+        return "cpu", False
+    if torch.cuda.is_available():
+        return "cuda:0", True
+    return "cpu", False
 
 
 def _classification_probability(result: Any, class_names: dict[int, str]) -> dict[str, Any]:

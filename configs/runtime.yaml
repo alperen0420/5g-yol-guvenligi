@@ -3,7 +3,7 @@
   "tracker_backend": "bytetrack",
   "ocr_backend": "paddleocr_onnx",
   "pipeline": {
-    "sample_every_n_frames": 6,
+    "sample_every_n_frames": 4,
     "max_analyzed_tracks_per_frame": 3,
     "ocr_stride": 2,
     "low_quality": {"width": 1280, "height": 720},
