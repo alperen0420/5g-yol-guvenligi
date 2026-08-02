@@ -47,6 +47,7 @@ REQUIRED_FILES = [
     "artifacts/models/weather_classifier/open_road_weather_v1/best.pt",
     "artifacts/models/seatbelt_classifier/combined_yolov8n_cls/best.pt",
     "artifacts/models/seatbelt_selector/public40_selector_v1/models/seatbelt_classifier/public_yolov8n_cls_40/best.pt",
+    "artifacts/models/super_resolution/realesr-general-x4v3.pth",
     "{CLIP_CACHE}/ViT-B-32.pt",
 ]
 

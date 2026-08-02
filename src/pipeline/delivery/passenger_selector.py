@@ -35,6 +35,11 @@ VEHICLE_CLASS_NAMES = {"car", "truck", "bus"}
 MIN_MAIN_VEHICLE_CONFIDENCE = 0.25
 FACE_BATCH_SIZE = 8
 LOW_LIGHT_FACE_IMAGE_SIZE = 640
+REAR_OCCUPANCY_PRIOR_MIN_TRACKS = 2
+REAR_OCCUPANCY_PRIOR_MIN_CONFIDENCE = 0.70
+REAR_OCCUPANCY_PRIOR_MIN_MEAN_CONFIDENCE = 0.74
+REAR_OCCUPANCY_PRIOR_CONFIDENCE_SCALE = 0.82
+REAR_PASSENGER_LABELS = {"passenger:rear_left", "passenger:rear_right"}
 
 
 @dataclass(frozen=True, slots=True)
@@ -387,23 +392,94 @@ def run_passenger_selector(
         vehicle_track_id = observation.vehicle_track_id or "untracked"
         observations_by_vehicle_track.setdefault(vehicle_track_id, []).append(observation)
 
-    events: list[dict[str, Any]] = []
     preferred_rear_timestamps = _best_visibility_timestamps_by_track(
         track_hints,
         frame_width=frame_width,
         frame_height=frame_height,
     )
-    for vehicle_track_id, track_observations in observations_by_vehicle_track.items():
-        decisions = confirm_passenger_faces(track_observations)
+    decisions_by_vehicle_track = {
+        vehicle_track_id: confirm_passenger_faces(track_observations)
+        for vehicle_track_id, track_observations in observations_by_vehicle_track.items()
+    }
+    decisions_by_vehicle_track = _apply_rear_occupancy_prior(
+        decisions_by_vehicle_track,
+        preferred_rear_timestamps=preferred_rear_timestamps,
+    )
+
+    events: list[dict[str, Any]] = []
+    ordered_track_ids = sorted(
+        decisions_by_vehicle_track,
+        key=lambda track_id: (preferred_rear_timestamps.get(track_id, 2**63 - 1), track_id),
+    )
+    for vehicle_track_id in ordered_track_ids:
         events.extend(
             _passenger_events(
                 input_path=input_path,
-                decisions=decisions,
+                decisions=decisions_by_vehicle_track[vehicle_track_id],
                 vehicle_track_id=vehicle_track_id,
                 preferred_rear_ts_ms=preferred_rear_timestamps.get(vehicle_track_id),
             )
         )
     return events
+
+
+def _apply_rear_occupancy_prior(
+    decisions_by_track: dict[str, list[PassengerSeatDecision]],
+    *,
+    preferred_rear_timestamps: dict[str, int],
+    min_support_tracks: int = REAR_OCCUPANCY_PRIOR_MIN_TRACKS,
+    min_confidence: float = REAR_OCCUPANCY_PRIOR_MIN_CONFIDENCE,
+    min_mean_confidence: float = REAR_OCCUPANCY_PRIOR_MIN_MEAN_CONFIDENCE,
+) -> dict[str, list[PassengerSeatDecision]]:
+    """Carry repeated rear-seat evidence across fragments of one primary vehicle.
+
+    Tracker IDs can restart after an occlusion or scene boundary. A rear-seat
+    occupancy prior is accepted only after the same seat is independently and
+    strongly confirmed in multiple fragments. A conflicting rear-seat decision
+    blocks propagation into that fragment.
+    """
+
+    if min_support_tracks < 2:
+        raise ValueError("min_support_tracks must be at least two")
+    copied = {track_id: list(decisions) for track_id, decisions in decisions_by_track.items()}
+    support: dict[str, list[PassengerSeatDecision]] = {label: [] for label in REAR_PASSENGER_LABELS}
+    for decisions in copied.values():
+        for decision in decisions:
+            if decision.label in support and decision.confidence >= min_confidence:
+                support[decision.label].append(decision)
+
+    stable_confidences: dict[str, float] = {}
+    for label, decisions in support.items():
+        if len(decisions) < min_support_tracks:
+            continue
+        mean_confidence = statistics.fmean(decision.confidence for decision in decisions)
+        if mean_confidence < min_mean_confidence:
+            continue
+        stable_confidences[label] = _round_confidence(
+            mean_confidence * REAR_OCCUPANCY_PRIOR_CONFIDENCE_SCALE
+        )
+    if not stable_confidences:
+        return copied
+
+    for track_id, timestamp in preferred_rear_timestamps.items():
+        decisions = copied.setdefault(track_id, [])
+        existing_rear_labels = {decision.label for decision in decisions if decision.label in REAR_PASSENGER_LABELS}
+        for label, confidence in stable_confidences.items():
+            if label in existing_rear_labels:
+                continue
+            opposite_labels = existing_rear_labels - set(stable_confidences)
+            if opposite_labels:
+                continue
+            decisions.append(
+                PassengerSeatDecision(
+                    label=label,
+                    hits=len(support[label]),
+                    confidence=confidence,
+                    first_ts_ms=int(timestamp),
+                    event_ts_ms=int(timestamp),
+                )
+            )
+    return copied
 
 
 def _append_face_observations(

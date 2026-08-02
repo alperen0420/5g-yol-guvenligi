@@ -122,6 +122,12 @@
       "sha256": "706718397a35126b2f96c54b5b42fabe0dafd696662a5510314ad40cb72571b8"
     },
     {
+      "dest": "artifacts/models/super_resolution/realesr-general-x4v3.pth",
+      "repo_path": "weights/artifacts/models/super_resolution/realesr-general-x4v3.pth",
+      "bytes": 4885111,
+      "sha256": "8dc7edb9ac80ccdc30c3a5dca6616509367f05fbc184ad95b731f05bece96292"
+    },
+    {
       "dest": "{CLIP_CACHE}/ViT-B-32.pt",
       "repo_path": "weights/clip/ViT-B-32.pt",
       "bytes": 353976522,

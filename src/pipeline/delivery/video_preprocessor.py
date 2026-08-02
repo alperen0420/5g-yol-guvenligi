@@ -11,8 +11,10 @@ from typing import Callable, Sequence
 MAX_ANALYSIS_WIDTH = 1920
 MAX_ANALYSIS_HEIGHT = 1080
 FFMPEG_TIMEOUT_S = 180
+LOW_RESOLUTION_MAX_SHORT_SIDE = 480
 
 CommandRunner = Callable[[Sequence[str]], subprocess.CompletedProcess[str]]
+LowResolutionEnhancer = Callable[..., Path]
 
 
 def prepare_analysis_video(
@@ -22,6 +24,7 @@ def prepare_analysis_video(
     max_width: int = MAX_ANALYSIS_WIDTH,
     max_height: int = MAX_ANALYSIS_HEIGHT,
     command_runner: CommandRunner | None = None,
+    low_resolution_enhancer: LowResolutionEnhancer | None = None,
 ) -> Path:
     """Return the original video or a temporally equivalent downscaled copy.
 
@@ -31,6 +34,15 @@ def prepare_analysis_video(
 
     input_path = Path(input_path).resolve()
     width, height = _probe_dimensions(input_path)
+    if min(width, height) <= LOW_RESOLUTION_MAX_SHORT_SIDE:
+        from pipeline.delivery.low_resolution_enhancer import enhancement_dimensions
+
+        if enhancement_dimensions(width, height) != (width, height):
+            if low_resolution_enhancer is None:
+                from pipeline.delivery.low_resolution_enhancer import enhance_low_resolution_video
+
+                low_resolution_enhancer = enhance_low_resolution_video
+            return Path(low_resolution_enhancer(input_path=input_path, work_dir=work_dir))
     if width <= max_width and height <= max_height:
         return input_path
 

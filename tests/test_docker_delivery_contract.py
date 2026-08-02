@@ -153,6 +153,7 @@ def test_delivery_entrypoint_auxiliary_models_are_manifested() -> None:
         "artifacts/models/driver_anchor/insightface/models/buffalo_l/det_10g.onnx",
         "artifacts/models/seatbelt_classifier/combined_yolov8n_cls/best.pt",
         "artifacts/models/seatbelt_selector/public40_selector_v1/models/seatbelt_classifier/public_yolov8n_cls_40/best.pt",
+        "artifacts/models/super_resolution/realesr-general-x4v3.pth",
     }
 
     assert required <= manifested

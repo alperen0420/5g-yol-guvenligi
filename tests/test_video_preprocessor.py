@@ -25,6 +25,51 @@ def test_prepare_analysis_video_keeps_inputs_at_or_below_1080p(
     assert result == input_path.resolve()
 
 
+def test_prepare_analysis_video_enhances_low_resolution_input(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    input_path = tmp_path / "input.mp4"
+    input_path.write_bytes(b"video")
+    enhanced_path = tmp_path / "runtime" / "_enhanced" / "video.mp4"
+    monkeypatch.setattr(video_preprocessor, "_probe_dimensions", lambda _: (426, 240))
+    calls: list[dict[str, object]] = []
+
+    def enhance(**kwargs: object) -> Path:
+        calls.append(kwargs)
+        enhanced_path.parent.mkdir(parents=True)
+        enhanced_path.write_bytes(b"enhanced")
+        return enhanced_path
+
+    result = video_preprocessor.prepare_analysis_video(
+        input_path,
+        work_dir=tmp_path / "runtime",
+        command_runner=lambda _: pytest.fail("normalization ffmpeg must not run"),
+        low_resolution_enhancer=enhance,
+    )
+
+    assert result == enhanced_path
+    assert calls == [{"input_path": input_path.resolve(), "work_dir": tmp_path / "runtime"}]
+
+
+def test_prepare_analysis_video_keeps_wide_input_that_cannot_be_upscaled(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    input_path = tmp_path / "input.mp4"
+    input_path.write_bytes(b"video")
+    monkeypatch.setattr(video_preprocessor, "_probe_dimensions", lambda _: (1920, 480))
+
+    result = video_preprocessor.prepare_analysis_video(
+        input_path,
+        work_dir=tmp_path / "runtime",
+        command_runner=lambda _: pytest.fail("ffmpeg must not run"),
+        low_resolution_enhancer=lambda **_: pytest.fail("SR must not run"),
+    )
+
+    assert result == input_path.resolve()
+
+
 def test_prepare_analysis_video_uses_gpu_downscale_for_4k(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

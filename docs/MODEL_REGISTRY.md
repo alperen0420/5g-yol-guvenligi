@@ -18,5 +18,6 @@ Model dosyalarının kaynak yolu, boyutu ve SHA-256 özeti `weights_manifest.jso
 | Araç rengi | YOLO sınıflandırıcı | `vehicle_color_classifier/yolov8n_cls_v1/best.pt` |
 | Hava durumu | YOLO sınıflandırıcı | `weather_classifier/open_road_weather_v1/best.pt` |
 | Emniyet kemeri | YOLO sınıflandırıcı ve seçici | `combined_yolov8n_cls`, `public_yolov8n_cls_40` |
+| Düşük çözünürlük iyileştirme | Real-ESRGAN SRVGGNetCompact | `realesr-general-x4v3.pth`; yalnız kısa kenarı en fazla 480 piksel olan girdiler |
 
 Araç tipi, plaka, renk ve davranış çıktıları birden fazla zaman örneğinden birleştirilir. Model dosyaları kaynak koddan ayrıdır; manifest her dosya için beklenen boyut ve SHA-256 değerini içerir.

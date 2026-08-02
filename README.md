@@ -18,7 +18,7 @@ Sistem aşağıdaki çıktıları üretir:
 `main.py`, resmi giriş ve çıkış yollarını yönetir. Çalışma sırası aşağıdaki gibidir:
 
 1. `weights_manifest.json` içindeki ağırlıklar Hugging Face deposundan alınır ve SHA-256 ile doğrulanır.
-2. 1080p üzerindeki girişler GPU hızlandırmalı video ön işleme ile en-boy oranı korunarak bir kez 1080p sınıfına getirilir.
+2. 1080p üzerindeki girişler 1080p sınıfına normalize edilir; kısa kenarı en fazla 480 piksel olan düşük bant genişliği girişleri hafif Real-ESRGAN ile iyileştirilir.
 3. `offline_runner` ana araç takibini, algılayıcıları, zamansal birleştirmeyi ve hareket analizini yürütür.
 4. Araç özeti, kemer ve yolcu seçicileri ana araç izini kullanarak zamansal olay kayıtları üretir.
 5. `teknofest_results` tüm olayları resmi `results.json` sözleşmesine dönüştürür.
@@ -84,7 +84,8 @@ Başarılı çalıştırma sonunda çıktı `/app/data/output/results.json` yolu
 Tesla T4 doğrulamasında 3840x2160 çözünürlüklü yaklaşık 114 saniyelik bir giriş,
 resmi konteyner sözleşmesiyle 468 saniyede tamamlanmıştır. Ön işleme, 4K girdiyi
 bir kez 1080p sınıfına getirerek tüm alt modellerin aynı analiz videosunu
-kullanmasını sağlar; 1080p ve daha küçük girdiler yeniden kodlanmaz.
+kullanmasını sağlar. 720p ve 1080p girdiler yeniden kodlanmaz; 240p sınıfındaki
+girdiler ise model doğruluğu için en fazla 1280x720 çözünürlüğe iyileştirilir.
 
 ## Yerel Geliştirme Ortamı
 

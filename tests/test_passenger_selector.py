@@ -13,6 +13,7 @@ from pipeline.delivery.passenger_selector import (
     _face_search_roi,
     _face_to_observation,
     _best_visibility_timestamps_by_track,
+    _apply_rear_occupancy_prior,
     _frame_index_for_timestamp,
     _is_scrfd_low_light_candidate_observation,
     _needs_low_light_face_fallback,
@@ -910,6 +911,54 @@ def test_best_visibility_timestamp_uses_largest_unclipped_vehicle_view() -> None
     )
 
     assert selected == {"1": 1800}
+
+
+def test_rear_occupancy_prior_fills_missing_primary_track_fragments() -> None:
+    decisions = {
+        "1": [PassengerSeatDecision("passenger:rear_right", 4, 0.75, 1000)],
+        "2": [PassengerSeatDecision("passenger:rear_right", 5, 0.81, 3000)],
+    }
+
+    propagated = _apply_rear_occupancy_prior(
+        decisions,
+        preferred_rear_timestamps={"1": 1600, "2": 3600, "3": 5600},
+    )
+
+    assert [decision.label for decision in propagated["3"]] == ["passenger:rear_right"]
+    assert propagated["3"][0].event_ts_ms == 5600
+    assert propagated["3"][0].confidence == 0.6396
+    assert decisions.keys() == {"1", "2"}
+
+
+def test_rear_occupancy_prior_respects_conflicting_seat_evidence() -> None:
+    decisions = {
+        "1": [PassengerSeatDecision("passenger:rear_right", 4, 0.75, 1000)],
+        "2": [PassengerSeatDecision("passenger:rear_right", 5, 0.81, 3000)],
+        "3": [PassengerSeatDecision("passenger:rear_left", 2, 0.45, 5000)],
+    }
+
+    propagated = _apply_rear_occupancy_prior(
+        decisions,
+        preferred_rear_timestamps={"1": 1600, "2": 3600, "3": 5600},
+    )
+
+    assert [decision.label for decision in propagated["3"]] == ["passenger:rear_left"]
+
+
+def test_rear_occupancy_prior_requires_two_strong_independent_tracks() -> None:
+    decisions = {
+        "1": [PassengerSeatDecision("passenger:rear_right", 4, 0.91, 1000)],
+        "2": [PassengerSeatDecision("passenger:rear_right", 3, 0.69, 3000)],
+        "3": [PassengerSeatDecision("passenger:front", 3, 0.88, 5000)],
+    }
+
+    propagated = _apply_rear_occupancy_prior(
+        decisions,
+        preferred_rear_timestamps={"1": 1600, "2": 3600, "3": 5600, "4": 7600},
+    )
+
+    assert "4" not in propagated
+    assert [decision.label for decision in propagated["3"]] == ["passenger:front"]
 
 
 def test_passenger_event_prefers_track_visibility_time_for_rear_seat() -> None:
