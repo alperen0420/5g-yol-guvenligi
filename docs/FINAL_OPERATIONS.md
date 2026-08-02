@@ -40,6 +40,12 @@ kodlama yoluna kontrollü geçiş yapılır. Tesla T4 üzerinde 3840x2160 çöz�
 yaklaşık 114 saniyelik doğrulama girdisi resmi komutla 468 saniyede tamamlanmış;
 `results.json` şema kontrolünden geçmiştir.
 
+Kısa kenarı en fazla 480 piksel olan girdilerde hafif Real-ESRGAN iyileştirmesi
+uygulanır. Görünüş ve kabin modelleri iyileştirilmiş kareleri kullanırken plaka
+karakterleri aynı zaman damgalarındaki doğal karelerden, ana araç track'leri
+üzerinden tekrar okunur. Yaklaşık 114 saniyelik 240p doğrulama girdisi bu çift
+yol dahil Tesla T4 üzerinde yaklaşık 326 saniyede tamamlanmıştır.
+
 İmaj kimliği ve bütünlük bilgisi değişiklik dondurma işleminden hemen önce
 kaydedilir:
 

@@ -416,6 +416,33 @@ def test_vehicle_summary_prefers_track_balanced_semantic_consensus():
     assert result["arac_bilgisi"]["plaka"] == "34ABC123"
 
 
+def test_vehicle_summary_prefers_native_resolution_plate_consensus():
+    rows = [
+        _base_event(
+            event_id=f"sr-{index}",
+            ts_ms=1000 + index * 100,
+            plate_text="36IC652",
+            ocr_conf=0.94,
+        )
+        for index in range(8)
+    ]
+    rows.append(
+        {
+            "video_or_stream_id": "video_001.mp4",
+            "track_id": "native-plate-summary",
+            "ts_ms": 1800,
+            "analysis_scope": "vehicle_identity",
+            "plate_text": "34TC8532",
+            "ocr_conf": 0.87,
+            "plate_text_model": "native-resolution-temporal-consensus",
+        }
+    )
+
+    result = build_teknofest_results(rows, video_id="video_001.mp4")
+
+    assert result["arac_bilgisi"]["plaka"] == "34TC8532"
+
+
 def test_vehicle_summary_merges_same_plate_tracks_and_prefers_refined_type_votes():
     rows = []
     for track_id, start_ms in (("1", 1000), ("8", 20_000)):

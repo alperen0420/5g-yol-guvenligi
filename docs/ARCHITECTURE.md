@@ -19,6 +19,7 @@ main.py
    |       v
    |     events.jsonl
    |
+   +--> delivery/native_plate_selector.py -> düşük çözünürlükte doğal karelerden plaka uzlaşısı
    +--> delivery/passenger_selector.py -> ana araç izine göre yolcu olayları
    +--> delivery/seatbelt_selector.py --> ana araç izine göre kemer olayı
    |
@@ -41,6 +42,7 @@ results.json
 | `pipeline.runtime.tracker` | Araç izlerini oluşturur; ana aracın ilişkili analizlere taşınmasını sağlar. |
 | `pipeline.runtime.motion_weaving` | Yanal salınım, yön değişimi ve süre koşullarını değerlendirerek slalom sinyali üretir. |
 | `pipeline.runtime.plate_metric_speed` | Plaka görünümü ve geometri üzerinden hız zaman serisi üretir; yeterli ölçüm yoksa sonuç üretmez. |
+| `pipeline.delivery.native_plate_selector` | Analiz videosu büyütülmüşse ana araç izlerini doğal çözünürlüğe ölçekler; sahne dengeli plaka/OCR gözlemlerinden zamansal uzlaşı üretir. Değişmeyen veya yüksek çözünürlüklü girdilerde çalışmaz. |
 | `pipeline.delivery.seatbelt_selector` | Ana araç izinden sürücü bölgesini seçer ve kemer ihlali olayını üretir. |
 | `pipeline.delivery.passenger_selector` | Ana araç izine göre kabul edilen yolcu adaylarını resmi konum etiketlerine dönüştürür. |
 | `pipeline.delivery.teknofest_results` | Araç özetini ve tespitleri resmi JSON şemasına dönüştürür, geçerli değerleri doğrular. |
@@ -51,6 +53,7 @@ results.json
 - Sürücü ve kabin analizi, ana araca bağlı ROI'lerde yapılır. Böylece aynı karedeki ilgisiz araçların sonuçlara karışması azaltılır.
 - Davranış ve nesne kararları tek kare yerine zamansal süreklilik ve güven eşiğiyle üretilir.
 - Düşük çözünürlük iyileştirmesi dört karelik temporal gruplarla çalışır; kare sayısı ve resmi zaman ekseni korunur.
+- Düşük çözünürlükte görünüşe dayalı analiz iyileştirilmiş karelerden, plaka karakterleri ise rekonstrüksiyon kaynaklı OCR değişimini önlemek amacıyla aynı zaman damgalarındaki doğal karelerden alınır. Sahne parçaları eşit örneklenir ve biçimsel olarak geçerli OCR gözlemleri zamansal çoğunlukla birleştirilir.
 - Aynı ana araç farklı iz parçalarına bölündüğünde arka koltuk doluluğu, en az iki bağımsız güçlü arka-yolcu gözlemiyle kararlı hale getirilir. İlk güçlü gözlem koltuk referansını kurar; ikinci koltuk yalnız birden fazla parçada eşzamanlı kanıtla açılır.
 - Hız ölçümü yeterli görsel-geometrik kanıt gerektirir; bu koşul sağlanmadığında hız değeri dışa aktarılmaz.
 - Resmi JSON'a yalnızca tanımlı araç bilgileri ve tespit etiketleri aktarılır.

@@ -221,7 +221,13 @@ def _build_vehicle_summary(events: list[dict[str, Any]]) -> dict[str, Any]:
     if color is None:
         raise ValueError("valid vehicle color is required for arac_bilgisi.renk")
 
-    plate, plate_conf = _dominant_plate(track_rows)
+    native_plate_rows = [
+        event
+        for event in events
+        if str(event.get("plate_text_model") or "").strip().casefold()
+        == "native-resolution-temporal-consensus"
+    ]
+    plate, plate_conf = _dominant_plate(native_plate_rows or track_rows)
     confidence_parts = [vehicle_type_conf, color_conf]
     if plate:
         confidence_parts.append(plate_conf)

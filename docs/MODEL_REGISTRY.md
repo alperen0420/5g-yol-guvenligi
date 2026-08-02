@@ -7,7 +7,7 @@ Model dosyalarının kaynak yolu, boyutu ve SHA-256 özeti `weights_manifest.jso
 | Araç algılama | Ultralytics adaptörü | `yolov8s.pt` |
 | Açık sözlüklü kabin nesnesi | YOLO-World adaptörü | `yolov8s-world.pt` ve CLIP `ViT-B-32.pt` |
 | Plaka tespiti | YOLOv11 plaka algılayıcı | `license_plate_yolov11s_morsetechlab.pt` |
-| Plaka okuma | PaddleOCR ONNX | PP-OCRv5 tespit ve tanıma modelleri |
+| Plaka okuma | PaddleOCR ONNX ve zamansal uzlaşı | PP-OCRv5 tespit ve tanıma modelleri; düşük çözünürlükte doğal karelerden sahne dengeli uzlaşı |
 | Sürücü/yüz çapası | InsightFace ve YOLO-Face | `det_10g.onnx`, `yolov10l-face` |
 | Telefon | Ultralytics algılayıcı | `yolo26m.pt` |
 | Sigara | ROI tabanlı algılayıcı | `cigarette_full_clean_gpu_best.pt` |
