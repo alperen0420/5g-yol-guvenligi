@@ -51,5 +51,6 @@ results.json
 - Sürücü ve kabin analizi, ana araca bağlı ROI'lerde yapılır. Böylece aynı karedeki ilgisiz araçların sonuçlara karışması azaltılır.
 - Davranış ve nesne kararları tek kare yerine zamansal süreklilik ve güven eşiğiyle üretilir.
 - Düşük çözünürlük iyileştirmesi dört karelik temporal gruplarla çalışır; kare sayısı ve resmi zaman ekseni korunur.
+- Aynı ana araç farklı iz parçalarına bölündüğünde arka koltuk doluluğu, ilk tekrarlanan güçlü koltuk kanıtıyla kararlı hale getirilir. İkinci koltuk yalnız birden fazla parçada eşzamanlı kanıtla açılır.
 - Hız ölçümü yeterli görsel-geometrik kanıt gerektirir; bu koşul sağlanmadığında hız değeri dışa aktarılmaz.
 - Resmi JSON'a yalnızca tanımlı araç bilgileri ve tespit etiketleri aktarılır.

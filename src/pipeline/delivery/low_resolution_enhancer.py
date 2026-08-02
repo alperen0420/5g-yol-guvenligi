@@ -236,10 +236,41 @@ def _start_encoder(
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg is None:
         raise RuntimeError("ffmpeg executable is unavailable")
-    encoder = ["-c:v", "h264_nvenc", "-preset", "p1", "-tune", "hq", "-cq", "18", "-b:v", "0"]
+    command = _encoder_command(ffmpeg, output_path, width, height, fps, use_gpu=use_gpu)
+    return subprocess.Popen(
+        command,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+    )
+
+
+def _encoder_command(
+    ffmpeg: str,
+    output_path: Path,
+    width: int,
+    height: int,
+    fps: float,
+    *,
+    use_gpu: bool,
+) -> list[str]:
+    encoder = [
+        "-c:v",
+        "h264_nvenc",
+        "-preset",
+        "p1",
+        "-tune",
+        "hq",
+        "-cq",
+        "18",
+        "-b:v",
+        "0",
+        "-pix_fmt",
+        "gbrp",
+    ]
     if not use_gpu:
-        encoder = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "18"]
-    command = [
+        encoder = ["-c:v", "libx264rgb", "-preset", "ultrafast", "-crf", "18", "-pix_fmt", "gbrp"]
+    return [
         ffmpeg,
         "-hide_banner",
         "-loglevel",
@@ -257,18 +288,10 @@ def _start_encoder(
         "-",
         "-an",
         *encoder,
-        "-pix_fmt",
-        "yuv420p",
         "-movflags",
         "+faststart",
         str(output_path),
     ]
-    return subprocess.Popen(
-        command,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
-    )
 
 
 def _read_encoder_error(process: subprocess.Popen[bytes] | None) -> str:

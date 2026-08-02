@@ -36,6 +36,7 @@ MIN_MAIN_VEHICLE_CONFIDENCE = 0.25
 FACE_BATCH_SIZE = 8
 LOW_LIGHT_FACE_IMAGE_SIZE = 640
 REAR_OCCUPANCY_PRIOR_MIN_TRACKS = 2
+REAR_OCCUPANCY_PRIOR_MIN_PRIMARY_TRACKS = 3
 REAR_OCCUPANCY_PRIOR_MIN_CONFIDENCE = 0.70
 REAR_OCCUPANCY_PRIOR_MIN_MEAN_CONFIDENCE = 0.74
 REAR_OCCUPANCY_PRIOR_CONFIDENCE_SCALE = 0.82
@@ -442,39 +443,73 @@ def _apply_rear_occupancy_prior(
     if min_support_tracks < 2:
         raise ValueError("min_support_tracks must be at least two")
     copied = {track_id: list(decisions) for track_id, decisions in decisions_by_track.items()}
-    support: dict[str, list[PassengerSeatDecision]] = {label: [] for label in REAR_PASSENGER_LABELS}
-    for decisions in copied.values():
-        for decision in decisions:
-            if decision.label in support and decision.confidence >= min_confidence:
-                support[decision.label].append(decision)
+    if len(preferred_rear_timestamps) < REAR_OCCUPANCY_PRIOR_MIN_PRIMARY_TRACKS:
+        return copied
 
-    stable_confidences: dict[str, float] = {}
-    for label, decisions in support.items():
-        if len(decisions) < min_support_tracks:
+    support: dict[str, list[tuple[str, PassengerSeatDecision, int]]] = {
+        label: [] for label in REAR_PASSENGER_LABELS
+    }
+    for track_id, decisions in copied.items():
+        for decision in decisions:
+            if decision.label not in support or decision.confidence < min_confidence:
+                continue
+            timestamp = preferred_rear_timestamps.get(
+                track_id,
+                decision.event_ts_ms if decision.event_ts_ms is not None else decision.first_ts_ms,
+            )
+            support[decision.label].append((track_id, decision, int(timestamp)))
+
+    candidates: list[tuple[int, int, float, str]] = []
+    for label, entries in support.items():
+        if len(entries) < min_support_tracks:
             continue
-        mean_confidence = statistics.fmean(decision.confidence for decision in decisions)
+        mean_confidence = statistics.fmean(entry[1].confidence for entry in entries)
         if mean_confidence < min_mean_confidence:
             continue
+        ordered = sorted(entries, key=lambda entry: entry[2])
+        confirmation_ts = ordered[min_support_tracks - 1][2]
+        candidates.append((confirmation_ts, -len(entries), -mean_confidence, label))
+    if not candidates:
+        return copied
+
+    canonical_label = min(candidates)[-1]
+    stable_labels = {canonical_label}
+    stable_confidences = {
+        canonical_label: _round_confidence(
+            statistics.fmean(entry[1].confidence for entry in support[canonical_label])
+            * REAR_OCCUPANCY_PRIOR_CONFIDENCE_SCALE
+        )
+    }
+
+    canonical_support_tracks = {entry[0] for entry in support[canonical_label]}
+    for label in REAR_PASSENGER_LABELS - {canonical_label}:
+        simultaneous = [entry for entry in support[label] if entry[0] in canonical_support_tracks]
+        if len(simultaneous) < min_support_tracks:
+            continue
+        mean_confidence = statistics.fmean(entry[1].confidence for entry in simultaneous)
+        if mean_confidence < min_mean_confidence:
+            continue
+        stable_labels.add(label)
         stable_confidences[label] = _round_confidence(
             mean_confidence * REAR_OCCUPANCY_PRIOR_CONFIDENCE_SCALE
         )
-    if not stable_confidences:
-        return copied
 
     for track_id, timestamp in preferred_rear_timestamps.items():
         decisions = copied.setdefault(track_id, [])
-        existing_rear_labels = {decision.label for decision in decisions if decision.label in REAR_PASSENGER_LABELS}
-        for label, confidence in stable_confidences.items():
+        decisions[:] = [
+            decision
+            for decision in decisions
+            if decision.label not in REAR_PASSENGER_LABELS or decision.label in stable_labels
+        ]
+        existing_rear_labels = {decision.label for decision in decisions if decision.label in stable_labels}
+        for label in sorted(stable_labels):
             if label in existing_rear_labels:
-                continue
-            opposite_labels = existing_rear_labels - set(stable_confidences)
-            if opposite_labels:
                 continue
             decisions.append(
                 PassengerSeatDecision(
                     label=label,
                     hits=len(support[label]),
-                    confidence=confidence,
+                    confidence=stable_confidences[label],
                     first_ts_ms=int(timestamp),
                     event_ts_ms=int(timestamp),
                 )

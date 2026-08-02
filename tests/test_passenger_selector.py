@@ -930,7 +930,7 @@ def test_rear_occupancy_prior_fills_missing_primary_track_fragments() -> None:
     assert decisions.keys() == {"1", "2"}
 
 
-def test_rear_occupancy_prior_respects_conflicting_seat_evidence() -> None:
+def test_rear_occupancy_prior_normalizes_late_single_seat_perspective_flip() -> None:
     decisions = {
         "1": [PassengerSeatDecision("passenger:rear_right", 4, 0.75, 1000)],
         "2": [PassengerSeatDecision("passenger:rear_right", 5, 0.81, 3000)],
@@ -942,7 +942,49 @@ def test_rear_occupancy_prior_respects_conflicting_seat_evidence() -> None:
         preferred_rear_timestamps={"1": 1600, "2": 3600, "3": 5600},
     )
 
-    assert [decision.label for decision in propagated["3"]] == ["passenger:rear_left"]
+    assert [decision.label for decision in propagated["3"]] == ["passenger:rear_right"]
+
+
+def test_rear_occupancy_prior_uses_earliest_repeated_seat_as_reference() -> None:
+    decisions = {
+        "1": [PassengerSeatDecision("passenger:rear_right", 4, 0.75, 1000)],
+        "2": [PassengerSeatDecision("passenger:rear_right", 5, 0.81, 3000)],
+        "3": [PassengerSeatDecision("passenger:rear_left", 4, 0.90, 5000)],
+        "4": [PassengerSeatDecision("passenger:rear_left", 5, 0.92, 7000)],
+    }
+
+    propagated = _apply_rear_occupancy_prior(
+        decisions,
+        preferred_rear_timestamps={"1": 1600, "2": 3600, "3": 5600, "4": 7600, "5": 9600},
+    )
+
+    assert all(
+        [decision.label for decision in propagated[track_id]] == ["passenger:rear_right"]
+        for track_id in ("1", "2", "3", "4", "5")
+    )
+
+
+def test_rear_occupancy_prior_opens_second_seat_only_with_repeated_co_observation() -> None:
+    decisions = {
+        "1": [
+            PassengerSeatDecision("passenger:rear_right", 4, 0.80, 1000),
+            PassengerSeatDecision("passenger:rear_left", 4, 0.78, 1000),
+        ],
+        "2": [
+            PassengerSeatDecision("passenger:rear_right", 5, 0.84, 3000),
+            PassengerSeatDecision("passenger:rear_left", 5, 0.82, 3000),
+        ],
+    }
+
+    propagated = _apply_rear_occupancy_prior(
+        decisions,
+        preferred_rear_timestamps={"1": 1600, "2": 3600, "3": 5600},
+    )
+
+    assert {decision.label for decision in propagated["3"]} == {
+        "passenger:rear_left",
+        "passenger:rear_right",
+    }
 
 
 def test_rear_occupancy_prior_requires_two_strong_independent_tracks() -> None:
