@@ -35,7 +35,7 @@ def test_manifest_record_validation() -> None:
 def test_event_record_validation() -> None:
     event = EventRecord(
         event_id="evt-1",
-        video_or_stream_id="video_1.mp4",
+        video_or_stream_id="synthetic_sample.mp4",
         ts_ms=1,
         track_id="1",
         vehicle_bbox=BoundingBox(x_min=1, y_min=1, x_max=10, y_max=10),

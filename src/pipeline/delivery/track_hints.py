@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -42,20 +44,73 @@ def load_vehicle_track_hints(run_dir: Path | str | None) -> list[VehicleTrackHin
 
 
 def load_primary_vehicle_track_hints(run_dir: Path | str | None) -> list[VehicleTrackHint]:
-    """Return hints for one delivery primary vehicle track.
+    """Return hints for all scene fragments belonging to the primary vehicle.
 
-    Runtime can analyze multiple moving tracks. Delivery-only cabin models need one
-    stable vehicle crop, so this selects a single detailed track and never falls
-    through to parked or secondary vehicles after that track leaves the frame.
+    A montage can assign a new tracker identity to the same vehicle after every
+    scene cut. Fragments are linked by plate first and, for plate-missing scenes,
+    only by matching appearance plus non-overlapping, sufficiently long tracks.
     """
 
-    primary = select_primary_vehicle_track(_read_event_rows(run_dir))
-    if primary is None:
+    tracks = select_primary_vehicle_tracks(_read_event_rows(run_dir))
+    return sorted(
+        [hint for track in tracks for hint in track.hints],
+        key=lambda hint: (hint.ts_ms, hint.track_id),
+    )
+
+
+def select_primary_vehicle_tracks(rows: list[dict[str, Any]]) -> list[PrimaryVehicleTrack]:
+    """Select scene-disjoint tracker fragments representing one physical vehicle."""
+
+    candidates = _primary_track_candidates(rows)
+    if not candidates:
         return []
-    return list(primary.hints)
+    anchor = max(candidates, key=lambda track: track.score)
+    rows_by_track: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        track_id = str(row.get("track_id") or "")
+        if track_id:
+            rows_by_track.setdefault(track_id, []).append(row)
+
+    anchor_rows = rows_by_track.get(anchor.track_id, [])
+    anchor_plate = _dominant_plate_token(anchor_rows)
+    selected: list[PrimaryVehicleTrack] = [anchor]
+    remaining = [track for track in candidates if track.track_id != anchor.track_id]
+
+    if anchor_plate:
+        plate_linked = [
+            track
+            for track in remaining
+            if _track_plate_matches(
+                rows_by_track.get(track.track_id, []),
+                anchor_plate=anchor_plate,
+                anchor_rows=anchor_rows,
+            )
+        ]
+        selected.extend(plate_linked)
+        linked_ids = {track.track_id for track in plate_linked}
+        remaining = [track for track in remaining if track.track_id not in linked_ids]
+
+    for track in sorted(remaining, key=lambda item: item.hints[0].ts_ms):
+        candidate_rows = rows_by_track.get(track.track_id, [])
+        if len(track.hints) < 6:
+            continue
+        if not _same_vehicle_appearance(anchor_rows, candidate_rows, anchor, track):
+            continue
+        if any(_tracks_overlap_in_time(track, existing) for existing in selected):
+            continue
+        selected.append(track)
+
+    return sorted(selected, key=lambda track: track.hints[0].ts_ms)
 
 
 def select_primary_vehicle_track(rows: list[dict[str, Any]]) -> PrimaryVehicleTrack | None:
+    candidates = _primary_track_candidates(rows)
+    if not candidates:
+        return None
+    return max(candidates, key=lambda track: track.score)
+
+
+def _primary_track_candidates(rows: list[dict[str, Any]]) -> list[PrimaryVehicleTrack]:
     tracks: dict[str, list[tuple[dict[str, Any], VehicleTrackHint]]] = {}
     for row in rows:
         hint = _hint_from_event_row(row)
@@ -63,7 +118,7 @@ def select_primary_vehicle_track(rows: list[dict[str, Any]]) -> PrimaryVehicleTr
             continue
         tracks.setdefault(hint.track_id, []).append((row, hint))
     if not tracks:
-        return None
+        return []
 
     scored: list[PrimaryVehicleTrack] = []
     for track_id, items in tracks.items():
@@ -71,7 +126,97 @@ def select_primary_vehicle_track(rows: list[dict[str, Any]]) -> PrimaryVehicleTr
         hints = tuple(sorted((hint for _row, hint in items), key=lambda hint: hint.ts_ms))
         score = _primary_track_score(rows_for_track, hints)
         scored.append(PrimaryVehicleTrack(track_id=track_id, hints=hints, score=score))
-    return max(scored, key=lambda track: track.score)
+    return scored
+
+
+def _dominant_plate_token(rows: list[dict[str, Any]]) -> str | None:
+    counts: Counter[str] = Counter()
+    for row in rows:
+        token = re.sub(r"[^A-Z0-9]", "", str(row.get("plate_text") or "").upper())
+        if len(token) >= 5:
+            counts[token] += 1
+    return counts.most_common(1)[0][0] if counts else None
+
+
+def _track_plate_matches(
+    rows: list[dict[str, Any]],
+    *,
+    anchor_plate: str,
+    anchor_rows: list[dict[str, Any]],
+) -> bool:
+    candidate_plate = _dominant_plate_token(rows)
+    if candidate_plate is None:
+        return False
+    if candidate_plate == anchor_plate:
+        return True
+    if _edit_distance(candidate_plate, anchor_plate) > 2:
+        return False
+    # A low-resolution body-type vote is less reliable than a near-matching
+    # plate.  Require the stable colour signal here, but do not reject a scene
+    # fragment solely because its sedan/SUV vote changed with viewpoint.
+    return _same_vehicle_color(anchor_rows, rows)
+
+
+def _edit_distance(first: str, second: str) -> int:
+    previous = list(range(len(second) + 1))
+    for first_index, first_char in enumerate(first, 1):
+        current = [first_index]
+        for second_index, second_char in enumerate(second, 1):
+            current.append(
+                min(
+                    current[-1] + 1,
+                    previous[second_index] + 1,
+                    previous[second_index - 1] + (first_char != second_char),
+                )
+            )
+        previous = current
+    return previous[-1]
+
+
+def _same_vehicle_appearance(
+    anchor_rows: list[dict[str, Any]],
+    candidate_rows: list[dict[str, Any]],
+    anchor: PrimaryVehicleTrack,
+    candidate: PrimaryVehicleTrack,
+) -> bool:
+    if not _same_basic_appearance(anchor_rows, candidate_rows):
+        return False
+    anchor_area = _median([hint.area for hint in anchor.hints])
+    candidate_area = _median([hint.area for hint in candidate.hints])
+    if anchor_area <= 0.0 or candidate_area <= 0.0:
+        return False
+    return max(anchor_area, candidate_area) / min(anchor_area, candidate_area) <= 4.0
+
+
+def _same_basic_appearance(first_rows: list[dict[str, Any]], second_rows: list[dict[str, Any]]) -> bool:
+    if not _same_vehicle_color(first_rows, second_rows):
+        return False
+    first_type = _dominant_token(first_rows, "vehicle_type", "vehicle_label")
+    second_type = _dominant_token(second_rows, "vehicle_type", "vehicle_label")
+    return bool(first_type and first_type == second_type)
+
+
+def _same_vehicle_color(first_rows: list[dict[str, Any]], second_rows: list[dict[str, Any]]) -> bool:
+    first_color = _dominant_token(first_rows, "vehicle_color", "color", "renk")
+    second_color = _dominant_token(second_rows, "vehicle_color", "color", "renk")
+    return bool(first_color and first_color == second_color)
+
+
+def _dominant_token(rows: list[dict[str, Any]], *keys: str) -> str | None:
+    counts: Counter[str] = Counter()
+    for row in rows:
+        for key in keys:
+            value = _to_label(row.get(key))
+            if value:
+                counts[value.casefold()] += 1
+                break
+    return counts.most_common(1)[0][0] if counts else None
+
+
+def _tracks_overlap_in_time(first: PrimaryVehicleTrack, second: PrimaryVehicleTrack) -> bool:
+    first_start, first_end = first.hints[0].ts_ms, first.hints[-1].ts_ms
+    second_start, second_end = second.hints[0].ts_ms, second.hints[-1].ts_ms
+    return max(first_start, second_start) <= min(first_end, second_end)
 
 
 def select_vehicle_track_hint(

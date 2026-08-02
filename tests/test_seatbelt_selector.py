@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import numpy as np
+from pathlib import Path
 
 from pipeline.delivery.seatbelt_selector import SEATBELT_CONSERVATIVE_MODEL_PATH
 from pipeline.delivery.seatbelt_selector import SEATBELT_MODEL_PATH
@@ -9,6 +10,7 @@ from pipeline.delivery.seatbelt_selector import _crop_vehicle
 from pipeline.delivery.seatbelt_selector import _select_dual_model_final
 from pipeline.delivery.seatbelt_selector import _select_final_label
 from pipeline.delivery.seatbelt_selector import _select_vehicle_for_seatbelt
+from pipeline.delivery.seatbelt_selector import _seatbelt_events_from_records
 from pipeline.delivery.track_hints import VehicleTrackHint
 
 
@@ -190,6 +192,37 @@ def test_dual_model_selector_fails_closed_on_weak_primary_present_against_strong
     }
 
 
+def test_seatbelt_events_are_decided_per_scene_track() -> None:
+    primary = {
+        "largest": [
+            _seatbelt_record(1000, 0.20, track_id="1"),
+            _seatbelt_record(9000, 0.75, track_id="8"),
+        ],
+        "rightmost": [
+            _seatbelt_record(1200, 0.20, track_id="1"),
+            _seatbelt_record(9200, 0.75, track_id="8"),
+        ],
+        "lower": [
+            _seatbelt_record(1400, 0.20, track_id="1"),
+            _seatbelt_record(9400, 0.75, track_id="8"),
+        ],
+    }
+    conservative = {
+        source: [dict(record) for record in records]
+        for source, records in primary.items()
+    }
+
+    events = _seatbelt_events_from_records(
+        input_path=Path("video.mp4"),
+        primary_records=primary,
+        conservative_records=conservative,
+    )
+
+    assert len(events) == 1
+    assert events[0]["track_id"] == "seatbelt:1"
+    assert events[0]["derived_labels"] == ["seatbelt:absent"]
+
+
 def _final(label: str, raw_label: str, score: float) -> dict[str, object]:
     return {
         "label": label,
@@ -214,10 +247,12 @@ def _seatbelt_records(
 def _seatbelt_record(
     ts_ms: int,
     seatbelt_prob: float,
+    *,
+    track_id: str | None = None,
 ) -> dict[str, object]:
     return {
         "ts_ms": ts_ms,
-        "det": None,
+        "det": None if track_id is None else {"track_id": track_id, "area": float(ts_ms)},
         "prob": _probability(seatbelt_prob),
     }
 

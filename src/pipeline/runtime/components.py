@@ -268,22 +268,50 @@ class YoloFaceDetectorModel:
         self.model = YOLO(str(model_asset_path))
 
     def detect_roi(self, frame, roi_bbox: BoundingBox | None) -> list[FaceAnchorResult]:  # noqa: ANN001
-        if roi_bbox is None:
-            return []
-        crop = frame[roi_bbox.y_min:roi_bbox.y_max, roi_bbox.x_min:roi_bbox.x_max]
-        if crop.size == 0:
-            return []
-        prediction = self.model.predict(
-            source=crop,
-            conf=self.score_threshold,
-            imgsz=self.image_size,
-            device=self.device_name,
-            verbose=False,
-        )[0]
+        return self.detect_rois([(frame, roi_bbox)], batch_size=1)[0]
+
+    def detect_rois(
+        self,
+        items: list[tuple[np.ndarray, BoundingBox | None]],
+        *,
+        batch_size: int = 8,
+    ) -> list[list[FaceAnchorResult]]:
+        """Run face inference in bounded batches while preserving frame coordinates."""
+
+        detections: list[list[FaceAnchorResult]] = [[] for _item in items]
+        prepared: list[tuple[int, np.ndarray, BoundingBox]] = []
+        for index, (frame, roi_bbox) in enumerate(items):
+            if roi_bbox is None:
+                continue
+            crop = frame[roi_bbox.y_min:roi_bbox.y_max, roi_bbox.x_min:roi_bbox.x_max]
+            if crop.size == 0:
+                continue
+            prepared.append((index, crop, roi_bbox))
+        chunk_size = max(1, int(batch_size))
+        for start in range(0, len(prepared), chunk_size):
+            chunk = prepared[start:start + chunk_size]
+            predictions = self.model.predict(
+                source=[crop for _index, crop, _roi in chunk],
+                conf=self.score_threshold,
+                imgsz=self.image_size,
+                device=self.device_name,
+                batch=len(chunk),
+                verbose=False,
+            )
+            for (item_index, crop, roi_bbox), prediction in zip(chunk, predictions, strict=True):
+                detections[item_index] = self._prediction_results(prediction, crop.shape, roi_bbox)
+        return detections
+
+    def _prediction_results(
+        self,
+        prediction,  # noqa: ANN001
+        crop_shape: tuple[int, ...],
+        roi_bbox: BoundingBox,
+    ) -> list[FaceAnchorResult]:
         detections: list[FaceAnchorResult] = []
         if prediction.boxes is None:
             return detections
-        crop_height, crop_width = crop.shape[:2]
+        crop_height, crop_width = crop_shape[:2]
         for box in prediction.boxes:
             confidence = float(box.conf.item())
             if confidence < self.score_threshold:
@@ -403,6 +431,7 @@ class VehicleBodyTypeClassifier:
         enabled: bool = True,
         classify_vehicle_labels: set[str] | None = None,
         min_confidence: float = 0.05,
+        checkpoint_dir: str | Path | None = None,
         body_type_labels_path: str | Path | None = None,
         coarse_truck_fallback_max_confidence: float = 0.0,
     ) -> None:
@@ -410,6 +439,7 @@ class VehicleBodyTypeClassifier:
         self.model_id = model_id
         self.classify_vehicle_labels = classify_vehicle_labels or {"car", "truck"}
         self.min_confidence = float(min_confidence)
+        self.checkpoint_dir = Path(checkpoint_dir) if checkpoint_dir is not None else None
         self.coarse_truck_fallback_max_confidence = float(coarse_truck_fallback_max_confidence)
         self.model = None
         self.processor = None
@@ -551,7 +581,12 @@ class VehicleBodyTypeClassifier:
         except ModuleNotFoundError as exc:
             msg = "Jordo23 vehicle classifier icin torch/timm/torchvision/huggingface_hub bagimliligi eksik."
             raise DependencyMissingError(msg) from exc
-        snapshot_dir = Path(snapshot_download(self.model_id, local_files_only=True))
+        snapshot_dir = self.checkpoint_dir
+        if snapshot_dir is None:
+            snapshot_dir = Path(snapshot_download(self.model_id, local_files_only=True))
+        if not snapshot_dir.is_dir():
+            msg = f"Jordo23 vehicle classifier dizini bulunamadi: {snapshot_dir}"
+            raise ModelArtifactError(msg)
         checkpoint_path = snapshot_dir / "vehicle_classifier.pth"
         if not checkpoint_path.exists():
             msg = f"Jordo23 vehicle classifier agirliklari bulunamadi: {checkpoint_path}"
@@ -985,6 +1020,99 @@ class DriverActionClassifierModel:
         )
 
 
+class ClipSemanticActionVerifierModel:
+    """Zero-shot semantic verifier for candidate-gated driver actions.
+
+    The verifier is intentionally not an action detector. The runtime invokes
+    it only after an independent object detector has produced a compatible
+    candidate, such as a bottle close to the driver's face.
+    """
+
+    def __init__(
+        self,
+        model_path: str | Path,
+        *,
+        prompts: dict[str, list[str]],
+        score_thresholds: dict[str, float] | None = None,
+        min_margin: float = 0.10,
+    ) -> None:
+        try:
+            import clip
+            import torch
+        except ModuleNotFoundError as exc:
+            msg = "CLIP semantik eylem dogrulayicisi icin clip/torch bagimliligi eksik."
+            raise DependencyMissingError(msg) from exc
+        model_asset_path = Path(model_path)
+        if not model_asset_path.exists():
+            msg = f"CLIP semantik eylem modeli bulunamadi: {model_asset_path}"
+            raise ModelArtifactError(msg)
+        normalized_prompts = {
+            self._normalize_class_name(label): [str(prompt).strip() for prompt in values if str(prompt).strip()]
+            for label, values in prompts.items()
+        }
+        normalized_prompts = {label: values for label, values in normalized_prompts.items() if values}
+        if len(normalized_prompts) < 2:
+            msg = "CLIP semantik eylem dogrulayicisi en az iki etiket istemi gerektirir."
+            raise ModelArtifactError(msg)
+
+        self.clip = clip
+        self.torch = torch
+        self.device, self.device_name = _resolve_torch_device()
+        self.model, self.processor = clip.load(
+            str(model_asset_path),
+            device=self.device_name,
+            jit=False,
+        )
+        self.model.eval()
+        self.labels = list(normalized_prompts)
+        self.score_thresholds = {
+            self._normalize_class_name(label): float(value)
+            for label, value in (score_thresholds or {}).items()
+        }
+        self.min_margin = max(0.0, float(min_margin))
+        text_features = []
+        with torch.no_grad():
+            for label in self.labels:
+                tokens = clip.tokenize(normalized_prompts[label]).to(self.device)
+                features = self.model.encode_text(tokens)
+                features = features / features.norm(dim=-1, keepdim=True).clamp_min(1e-12)
+                mean_features = features.mean(dim=0)
+                text_features.append(mean_features / mean_features.norm().clamp_min(1e-12))
+        self.text_features = torch.stack(text_features, dim=0)
+
+    @staticmethod
+    def _normalize_class_name(name: str) -> str:
+        return str(name).strip().lower().replace("-", "_").replace(" ", "_")
+
+    def predict_roi(self, frame, roi_bbox: BoundingBox | None) -> DriverActionClassificationResult | None:  # noqa: ANN001
+        if roi_bbox is None:
+            return None
+        crop = frame[roi_bbox.y_min:roi_bbox.y_max, roi_bbox.x_min:roi_bbox.x_max]
+        if crop.size == 0:
+            return None
+        rgb_crop = cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)
+        image = self.processor(Image.fromarray(rgb_crop)).unsqueeze(0).to(self.device)
+        with self.torch.no_grad():
+            image_features = self.model.encode_image(image)
+            image_features = image_features / image_features.norm(dim=-1, keepdim=True).clamp_min(1e-12)
+            probabilities = (100.0 * image_features @ self.text_features.T).softmax(dim=-1)[0]
+        values = probabilities.detach().cpu().numpy().astype(float)
+        if values.size == 0:
+            return None
+        scores = {label: float(values[index]) for index, label in enumerate(self.labels)}
+        ranked = sorted(scores.items(), key=lambda item: item[1], reverse=True)
+        label, confidence = ranked[0]
+        runner_up = ranked[1][1] if len(ranked) > 1 else 0.0
+        threshold = self.score_thresholds.get(label, 0.50)
+        if confidence < threshold or (confidence - runner_up) < self.min_margin:
+            return None
+        return DriverActionClassificationResult(
+            label=label,
+            confidence=confidence,
+            scores=scores,
+        )
+
+
 class YoloWorldCabinObjectModel:
     def __init__(
         self,
@@ -1053,6 +1181,49 @@ class YoloWorldCabinObjectModel:
                 )
             )
         return detections
+
+
+class RoiObjectDetectorModel:
+    """Class-filtered YOLO detector whose output is mapped back to frame coordinates."""
+
+    def __init__(
+        self,
+        model_path: str | Path,
+        score_threshold: float,
+        *,
+        class_names: set[str],
+        image_size: int = 960,
+    ) -> None:
+        if not Path(model_path).exists():
+            msg = f"ROI nesne modeli bulunamadi: {model_path}"
+            raise ModelArtifactError(msg)
+        self.model = YoloDetectorModel(
+            model_path,
+            score_threshold,
+            class_names=class_names,
+            image_size=image_size,
+        )
+
+    def predict_roi(self, frame, roi_bbox: BoundingBox | None) -> list[ObjectDetectionResult]:  # noqa: ANN001
+        if roi_bbox is None:
+            return []
+        crop = frame[roi_bbox.y_min:roi_bbox.y_max, roi_bbox.x_min:roi_bbox.x_max]
+        if crop.size == 0:
+            return []
+        detections = self.model.predict(crop)
+        return [
+            ObjectDetectionResult(
+                label=detection.label,
+                confidence=detection.confidence,
+                bbox=BoundingBox(
+                    x_min=roi_bbox.x_min + detection.bbox.x_min,
+                    y_min=roi_bbox.y_min + detection.bbox.y_min,
+                    x_max=roi_bbox.x_min + detection.bbox.x_max,
+                    y_max=roi_bbox.y_min + detection.bbox.y_max,
+                ),
+            )
+            for detection in detections
+        ]
 
 
 class PoseEstimatorModel:

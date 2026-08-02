@@ -3,7 +3,7 @@
   "tracker_backend": "bytetrack",
   "ocr_backend": "paddleocr_onnx",
   "pipeline": {
-    "sample_every_n_frames": 3,
+    "sample_every_n_frames": 4,
     "max_analyzed_tracks_per_frame": 3,
     "ocr_stride": 2,
     "low_quality": {"width": 1280, "height": 720},
@@ -39,6 +39,7 @@
   "vehicle_type_classifier": {
     "enabled": true,
     "model_id": "Jordo23/vehicle-classifier",
+    "checkpoint_dir": "artifacts/models/vehicle_type_classifier/jordo23",
     "body_type_labels_path": "configs/vehicle_body_type_labels.csv",
     "min_confidence": 0.05,
     "coarse_truck_fallback_max_confidence": 0.45,
@@ -98,10 +99,10 @@
     "yaw_right_extra_threshold_deg": 12.0,
     "face_expand_ratio": 0.50,
     "smoothing_frames": 2,
-    "attention_off_center_min_duration_s": 1.5,
+    "attention_off_center_min_duration_s": 0.7,
     "attention_min_vehicle_area_ratio": 0.02,
     "looking_back_min_yaw_deg": 70.0,
-    "looking_back_min_duration_s": 1.0
+    "looking_back_min_duration_s": 0.7
   },
   "fatigue": {
     "model_family": "mediapipe_face_landmarker",
@@ -124,13 +125,48 @@
   "driver_action_classifier": {
     "enabled": true,
     "model_path": "artifacts/models/driver_action_classifier/statefarm_mobilenetv3_small/best.pth",
-    "run_interval_frames": 3,
+    "run_interval_frames": 2,
     "window_frames": 5,
     "required_hits": 2,
     "class_aliases": {
       "driver_drinking": "water_drinking"
     },
     "_note": "Ust-kabin/onsofor ROI'sinde MobileNetV3-small action classifier yalniz su_icme destek sinyali icin kullanilir. arkaya_bakma yuz yonunden uretilir."
+  },
+  "semantic_action_verifier": {
+    "enabled": true,
+    "model_path": "{CLIP_CACHE}/ViT-B-32.pt",
+    "drinking_candidate_score_threshold": 0.015,
+    "min_margin": 0.15,
+    "score_thresholds": {
+      "water_drinking": 0.55,
+      "phone_call": 0.55,
+      "smoking": 0.50,
+      "normal": 0.55
+    },
+    "prompts": {
+      "water_drinking": [
+        "a driver drinking water",
+        "a person holding a water bottle to their mouth",
+        "a driver drinking from a bottle"
+      ],
+      "phone_call": [
+        "a driver talking on a mobile phone",
+        "a person holding a phone to their ear",
+        "a driver using a cell phone"
+      ],
+      "smoking": [
+        "a driver smoking a cigarette",
+        "a person holding a cigarette to their mouth",
+        "a driver with a cigarette"
+      ],
+      "normal": [
+        "a driver with empty hands",
+        "a driver looking forward normally",
+        "a normal driver inside a car"
+      ]
+    },
+    "_note": "CLIP tek basina resmi eylem uretmez. Nesne veya poz modeli bir su, telefon ya da sigara adayi urettiginde semantik dogrulama yapar; resmi eylem etiketi yalniz aday ve semantik sinyal ayni sinifta birlestiginde etkinlesir."
   },
   "scene_geometry": {
     "calibration_bootstrap_frames": 60,
@@ -198,7 +234,7 @@
       "min_plate_width_px": 28.0,
       "min_plate_aspect_ratio": 2.0,
       "max_plate_aspect_ratio": 8.5,
-      "window_s": 0.6,
+      "window_s": 0.8,
       "min_observations": 8,
       "min_windows": 3,
       "history_seconds": 2.5,
@@ -223,6 +259,8 @@
     "_dangerous_speed_note": "Sahneye gore ayarlanabilir esik (park alani ~8, sehir-ici ~12, otoyol ~25 km/h). dangerous_driving icin GEREKLI kosuldur ama TEK BASINA YETERLI DEGILDIR: ayrica suregen weaving/motion isareti gerekir. Dikkat, kabin, yorgunluk, telefon ve sigara atomik risk sinyalleridir; safety_risk ust etiketi bunlari kapsar.",
     "dangerous_driving_min_duration_s": 0.3,
     "_dangerous_duration_note": "dangerous_driving SUREGEN olmali: hiz-kapisi + weaving/motion kosulu bir track'te bu sure boyunca KESINTISIZ surmeden tehlikeli onaylanmaz. Esik 0.3s: tek-kare/iki-kare gurultuyu eler, kisa sureli pervasiz sag-sol manevralari ise bastirmaz. Dikkat/kabin/yorgunluk sinyali dangerous_driving'i degil safety_risk ust etiketini tetikler.",
+    "object_behavior_dangerous_suppression_s": 2.0,
+    "_object_behavior_suppression_note": "Telefon veya sigara algisinin kisa sureli kaybinda ayni hareketin slalom olarak cift etiketlenmesini onler. Pencere bittikten sonraki bagimsiz savruk hareketler korunur.",
     "aggregate_risk_label": "safety_risk",
     "aggregate_risk_sources": [
       "phone_call",
@@ -233,6 +271,7 @@
       "looking_back",
       "water_drinking",
       "driver_yawning",
+      "slalom_motion",
       "dangerous_driving"
     ],
     "_aggregate_risk_note": "Iki katmanli etiketleme: atomik etiketler aynen kalir; aggregate_risk_label, atomik risklerden en az biri varsa runtime icinde ek kanit etiketi olarak uretilir. Resmi cikti exporter'i yalniz teslim semasinda tanimli atomik etiketleri disari aktarir.",
@@ -240,7 +279,7 @@
       "enabled": true,
       "min_reversals": 3,
       "amplitude_car_widths": 0.6,
-      "smooth_window": 7,
+      "smooth_window": 5,
       "heading_enabled": true,
       "heading_window_ms": 900,
       "heading_min_delta_deg": 4.0,
@@ -367,12 +406,21 @@
     ],
     "min_stable_frames": 3,
     "label_min_stable_frames": {
-      "cabin:toy": 1
+      "cabin:toy": 1,
+      "cabin:laptop": 2
     },
     "exclusion_iou_threshold": 0.15,
     "max_box_area_ratio": 0.20,
     "max_box_width_ratio": 0.55,
     "max_box_height_ratio": 0.55
+  },
+  "cabin_coco_detector": {
+    "enabled": true,
+    "model_path": "yolov8s.pt",
+    "score_threshold": 0.08,
+    "image_size": 960,
+    "class_names": ["laptop"],
+    "_note": "Kapali-kume COCO laptop sinyali YOLO-World kabin ciktisiyla birlestirilir ve ayni geometrik/temporal filtrelerden gecirilir."
   },
   "tracker": {
     "track_high_thresh": 0.50,

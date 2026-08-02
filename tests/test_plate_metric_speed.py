@@ -82,6 +82,28 @@ def test_estimator_recovers_constant_speed():
     assert abs(result.speed_kmh_max - speed_mps * 3.6) < 0.8
 
 
+def test_estimator_recovers_speed_at_four_frame_25fps_sampling_cadence():
+    estimator = PlateMetricSpeedEstimator(
+        focal_px=FOCAL_PX,
+        plate_width_m=PLATE_W_M,
+        require_gradient_refine=False,
+        min_observations=8,
+        window_s=0.8,
+        min_windows=3,
+    )
+    speed_mps = 1.5
+    frame = _black_frame()
+    result = None
+    for step in range(18):
+        t_ms = step * 160.0
+        z = 20.0 - speed_mps * (t_ms / 1000.0)
+        result = estimator.update("sample-four", t_ms, _centered_plate_bbox(z), frame)
+
+    assert result is not None
+    assert result.window_count >= 3
+    assert abs(result.speed_kmh - speed_mps * 3.6) < 0.5
+
+
 def test_estimator_rejects_square_plate_boxes_for_metric_speed():
     estimator = PlateMetricSpeedEstimator(
         focal_px=FOCAL_PX,

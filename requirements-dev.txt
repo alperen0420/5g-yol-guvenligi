@@ -6,3 +6,7 @@ mediapipe==0.10.33
 sixdrepnet==0.1.6
 onnxruntime==1.19.2
 onnx_paddleocr==0.2.4
+fastapi==0.141.1
+httpx==0.28.1
+python-multipart==0.0.32
+uvicorn==0.52.0

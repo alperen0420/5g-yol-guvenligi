@@ -118,11 +118,7 @@ def test_dockerfile_installs_onnx_paddleocr_outside_resolver() -> None:
 def test_official_runtime_config_uses_only_manifested_enabled_model_weights() -> None:
     config = yaml.safe_load((ROOT / "configs" / "runtime.yaml").read_text(encoding="utf-8"))
     manifest = json.loads((ROOT / "weights_manifest.json").read_text(encoding="utf-8"))
-    manifested = {
-        str(entry["dest"])
-        for entry in manifest["files"]
-        if not str(entry["dest"]).startswith("{CLIP_CACHE}/")
-    }
+    manifested = {str(entry["dest"]) for entry in manifest["files"]}
 
     assert "helmet_detector" not in config
     assert "helmet:absent" not in config["derived_label_rules"]["aggregate_risk_sources"]

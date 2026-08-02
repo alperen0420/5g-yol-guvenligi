@@ -72,6 +72,10 @@ def test_run_delivery_processes_single_official_video(tmp_path: Path) -> None:
         calls.append(("passenger", kwargs))
         return []
 
+    def fake_run_vehicle_summary_selector(**kwargs: object) -> list[dict[str, object]]:
+        calls.append(("vehicle-summary", kwargs))
+        return []
+
     result = delivery_main.run_delivery(
         input_path=input_path,
         output_path=output_path,
@@ -82,6 +86,7 @@ def test_run_delivery_processes_single_official_video(tmp_path: Path) -> None:
         prepare_models=fake_prepare_models,
         run_seatbelt_selector=fake_run_seatbelt_selector,
         run_passenger_selector=fake_run_passenger_selector,
+        run_vehicle_summary_selector=fake_run_vehicle_summary_selector,
     )
 
     assert calls == [
@@ -114,6 +119,14 @@ def test_run_delivery_processes_single_official_video(tmp_path: Path) -> None:
         ),
         (
             "seatbelt",
+            {
+                "input_path": input_path,
+                "app_root": delivery_main.ROOT,
+                "run_dir": work_dir / "video_001",
+            },
+        ),
+        (
+            "vehicle-summary",
             {
                 "input_path": input_path,
                 "app_root": delivery_main.ROOT,
@@ -188,6 +201,7 @@ def test_run_delivery_maps_seatbelt_selector_event_to_official_violation(tmp_pat
         prepare_models=lambda **_: [],
         run_seatbelt_selector=fake_run_seatbelt_selector,
         run_passenger_selector=lambda **_: [],
+        run_vehicle_summary_selector=lambda **_: [],
     )
 
     assert result["tespitler"] == [
@@ -257,6 +271,7 @@ def test_run_delivery_maps_passenger_selector_events_to_official_yolcular(tmp_pa
         prepare_models=lambda **_: [],
         run_seatbelt_selector=lambda **_: [],
         run_passenger_selector=fake_run_passenger_selector,
+        run_vehicle_summary_selector=lambda **_: [],
     )
 
     assert result["tespitler"] == [
@@ -289,4 +304,5 @@ def test_run_delivery_fails_fast_when_input_video_is_missing(tmp_path: Path) -> 
             prepare_models=lambda **_: [],
             run_seatbelt_selector=lambda **_: [],
             run_passenger_selector=lambda **_: [],
+            run_vehicle_summary_selector=lambda **_: [],
         )

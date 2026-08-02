@@ -24,6 +24,7 @@ ResultsExporter = Callable[..., dict[str, Any]]
 ModelLayoutPreparer = Callable[..., list[Path]]
 SeatbeltSelector = Callable[..., list[dict[str, Any]]]
 PassengerSelector = Callable[..., list[dict[str, Any]]]
+VehicleSummarySelector = Callable[..., list[dict[str, Any]]]
 
 
 def run_delivery(
@@ -39,6 +40,7 @@ def run_delivery(
     prepare_models: ModelLayoutPreparer | None = None,
     run_seatbelt_selector: SeatbeltSelector | None = None,
     run_passenger_selector: PassengerSelector | None = None,
+    run_vehicle_summary_selector: VehicleSummarySelector | None = None,
 ) -> dict[str, Any]:
     """Run the canonical single-video inference flow and write results.json."""
 
@@ -69,6 +71,8 @@ def run_delivery(
         from pipeline.delivery.seatbelt_selector import run_seatbelt_selector
     if run_passenger_selector is None:
         from pipeline.delivery.passenger_selector import run_passenger_selector
+    if run_vehicle_summary_selector is None:
+        from pipeline.delivery.vehicle_summary_selector import run_vehicle_summary_selector
 
     prepare_models(
         manifest_path=WEIGHTS_MANIFEST_PATH,
@@ -95,11 +99,16 @@ def run_delivery(
         app_root=ROOT,
         run_dir=run_dir,
     )
+    vehicle_summary_events = run_vehicle_summary_selector(
+        input_path=input_path,
+        app_root=ROOT,
+        run_dir=run_dir,
+    )
     return export_results(
         run_dir=run_dir,
         output_path=output_path,
         video_id=input_path.name,
-        extra_events=seatbelt_events + passenger_events,
+        extra_events=vehicle_summary_events + seatbelt_events + passenger_events,
     )
 
 

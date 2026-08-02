@@ -8,6 +8,7 @@ import numpy as np
 
 from pipeline.runtime.components import (
     BehaviorResult,
+    DriverActionClassificationResult,
     FaceAnchorResult,
     FaceFatigueResult,
     FaceOrientationResult,
@@ -741,7 +742,7 @@ def _build_pipeline(**overrides) -> OfflinePipeline:
 
 
 def test_offline_pipeline_smoking(tmp_path: Path) -> None:
-    video_path = tmp_path / "video_1.mp4"
+    video_path = tmp_path / "smoking_sample.mp4"
     _write_video(video_path)
     pipeline = _build_pipeline()
     events, evidence = pipeline.process_video(video_path)
@@ -751,7 +752,7 @@ def test_offline_pipeline_smoking(tmp_path: Path) -> None:
 
 
 def test_offline_pipeline_phone_call_triggers_qod(tmp_path: Path) -> None:
-    video_path = tmp_path / "video_2.mp4"
+    video_path = tmp_path / "phone_sample.mp4"
     _write_video(video_path)
     pipeline = _build_pipeline(
         vehicle_detector=FakeVehicleDetector("phone"),
@@ -963,6 +964,17 @@ def test_vehicle_body_type_uses_coarse_truck_fallback_for_low_confidence() -> No
     assert not classifier._should_use_coarse_truck_fallback("car", 0.30)
 
 
+def test_vehicle_body_type_classifier_keeps_explicit_checkpoint_directory(tmp_path: Path) -> None:
+    checkpoint_dir = tmp_path / "jordo23"
+    classifier = VehicleBodyTypeClassifier(
+        "Jordo23/vehicle-classifier",
+        enabled=False,
+        checkpoint_dir=checkpoint_dir,
+    )
+
+    assert classifier.checkpoint_dir == checkpoint_dir
+
+
 def test_offline_pipeline_uses_direct_phone_evidence_to_override_classifier(tmp_path: Path) -> None:
     video_path = tmp_path / "video_phone.mp4"
     _write_video(video_path)
@@ -1165,6 +1177,52 @@ def test_cabin_label_specific_stability_overrides_global_gate() -> None:
     assert [record.label for record in records] == ["cabin:toy"]
 
 
+def test_coco_laptop_signal_uses_the_same_cabin_stability_gate() -> None:
+    class FakeLaptopDetector:
+        def predict_roi(self, _frame, roi_bbox):  # noqa: ANN001
+            return [
+                ObjectDetectionResult(
+                    label="laptop",
+                    confidence=0.42,
+                    bbox=BoundingBox(
+                        x_min=roi_bbox.x_min + 10,
+                        y_min=roi_bbox.y_min + 10,
+                        x_max=roi_bbox.x_min + 45,
+                        y_max=roi_bbox.y_min + 35,
+                    ),
+                )
+            ]
+
+    frame = np.zeros((120, 160, 3), dtype=np.uint8)
+    vehicle_bbox = BoundingBox(x_min=10, y_min=10, x_max=150, y_max=110)
+    pipeline = _build_pipeline(
+        cabin_object_detector=FakeCabinObjectDetector("none"),
+        cabin_coco_detector=FakeLaptopDetector(),
+        cabin_min_stable_frames=3,
+        cabin_label_min_stable_frames={"cabin:laptop": 2},
+    )
+    kwargs = {
+        "track_id": "1",
+        "frame": frame,
+        "vehicle_bbox": vehicle_bbox,
+        "face_anchor_bbox": None,
+        "driver_roi_bbox": None,
+        "phone_search_roi": None,
+        "mouth_roi": None,
+        "phone_boxes": [],
+        "cigarette_boxes": [],
+        "seen_label_keys": set(),
+    }
+
+    first_boxes, _first_records = pipeline._detect_cabin_supporting_objects(**kwargs)
+    pipeline._clear_absent_cabin_streaks("1", kwargs["seen_label_keys"])
+    second_boxes, second_records = pipeline._detect_cabin_supporting_objects(**kwargs)
+
+    assert first_boxes == []
+    assert [box.label for box in second_boxes] == ["cabin:laptop"]
+    assert [record.label for record in second_records] == ["cabin:laptop"]
+
+
 def test_cabin_cache_reprojects_boxes_to_current_vehicle_bbox() -> None:
     pipeline = _build_pipeline()
     previous_vehicle = BoundingBox(x_min=100, y_min=100, x_max=300, y_max=300)
@@ -1246,6 +1304,7 @@ def test_offline_pipeline_marks_dangerous_driving_from_speed_plus_weaving_only()
         weaving_result=_weaving_result(),
     )
     assert "dangerous_driving" not in labels_without_valid_speed
+    assert "slalom_motion" in labels_without_valid_speed
 
     valid_speed = KinematicMetrics(
         valid=True,
@@ -1297,6 +1356,7 @@ def test_offline_pipeline_marks_dangerous_driving_from_speed_plus_weaving_only()
         weaving_result=_weaving_result(),
     )
     assert "dangerous_driving" in labels_with_weaving
+    assert "slalom_motion" in labels_with_weaving
 
 
 def test_aggregate_safety_risk_is_separate_from_dangerous_driving() -> None:
@@ -1452,6 +1512,41 @@ def test_dangerous_driving_duration_filter_requires_duration() -> None:
     assert pipeline._apply_dangerous_duration_filter("1", labels, 1900) == ["normal", "speed_kmh:18.0"]
 
 
+def test_slalom_motion_duration_filter_does_not_require_metric_speed() -> None:
+    pipeline = _build_pipeline(dangerous_min_duration_s=0.3)
+    labels = ["normal", "slalom_motion"]
+
+    assert pipeline._apply_dangerous_duration_filter("1", labels, 1000) == ["normal"]
+    assert pipeline._apply_dangerous_duration_filter("1", labels, 1160) == ["normal"]
+    assert pipeline._apply_dangerous_duration_filter("1", labels, 1320) == [
+        "normal",
+        "slalom_motion",
+        "safety_risk",
+    ]
+
+
+def test_object_behavior_suppression_is_temporally_bounded() -> None:
+    pipeline = _build_pipeline(object_behavior_dangerous_suppression_s=2.0)
+    labels = ["normal", "dangerous_driving", "speed_kmh:18.0"]
+
+    pipeline._mark_recent_object_behavior("1", 1000)
+
+    assert pipeline._apply_recent_object_behavior_suppression("1", labels, 2999) == [
+        "normal",
+        "speed_kmh:18.0",
+    ]
+    assert pipeline._apply_recent_object_behavior_suppression("1", labels, 3001) == labels
+
+
+def test_later_slalom_is_not_erased_by_earlier_phone_or_smoking() -> None:
+    pipeline = _build_pipeline(object_behavior_dangerous_suppression_s=2.0)
+    labels = ["normal", "dangerous_driving", "speed_kmh:18.0"]
+
+    pipeline._mark_recent_object_behavior("1", 10_000)
+
+    assert pipeline._apply_recent_object_behavior_suppression("1", labels, 109_000) == labels
+
+
 def test_explanation_tags_mark_weaving_motion() -> None:
     pipeline = _build_pipeline()
 
@@ -1473,7 +1568,7 @@ def test_explanation_tags_mark_weaving_motion() -> None:
     assert "trajectory:weaving:rapid_swerving" in tags
 
 
-def test_explanation_tags_do_not_mark_weaving_below_speed_threshold() -> None:
+def test_explanation_tags_keep_slalom_motion_separate_from_speed_risk() -> None:
     pipeline = _build_pipeline()
 
     tags = pipeline._build_explanation_tags(
@@ -1490,7 +1585,8 @@ def test_explanation_tags_do_not_mark_weaving_below_speed_threshold() -> None:
         weaving_result=_weaving_result(),
     )
 
-    assert "trajectory:weaving" not in tags
+    assert "trajectory:weaving" in tags
+    assert "trajectory:weaving_speed_risk" not in tags
 
 
 def test_build_derived_labels_emits_phone_and_smoking_together() -> None:
@@ -1596,7 +1692,68 @@ def test_drinking_object_uses_label_specific_precision_thresholds() -> None:
     assert pipeline._drinking_object_near_face([weak_cup], face) is None
 
 
-def test_looking_back_requires_sustained_high_right_yaw_orientation() -> None:
+def test_drinking_candidate_floor_is_only_a_semantic_verifier_gate() -> None:
+    pipeline = _build_pipeline()
+    face = BoundingBox(x_min=100, y_min=80, x_max=140, y_max=130)
+    weak_candidate = ObjectDetectionResult(
+        label="hand holding bottle",
+        confidence=0.02,
+        bbox=BoundingBox(x_min=118, y_min=95, x_max=150, y_max=140),
+    )
+    candidate = pipeline._drinking_object_near_face(
+        [weak_candidate],
+        face,
+        min_confidence=0.015,
+    )
+    semantic_water = DriverActionClassificationResult(
+        label="water_drinking",
+        confidence=0.82,
+        scores={"water_drinking": 0.82, "normal": 0.18},
+    )
+    semantic_phone = DriverActionClassificationResult(
+        label="phone_call",
+        confidence=0.88,
+        scores={"phone_call": 0.88, "water_drinking": 0.12},
+    )
+
+    assert candidate == ("water_drinking", 0.02)
+    assert pipeline._confirmed_drinking_action(candidate, None) is None
+    assert pipeline._confirmed_drinking_action(None, semantic_water) is None
+    assert pipeline._confirmed_drinking_action(candidate, semantic_phone) is None
+    confirmed = pipeline._confirmed_drinking_action(candidate, semantic_water)
+    assert confirmed is not None
+    assert confirmed.label == "water_drinking"
+    assert confirmed.confidence == 0.82
+
+
+def test_semantic_action_verifier_gates_phone_and_smoking_candidates() -> None:
+    verifier = object()
+    pipeline = _build_pipeline(semantic_action_verifier=verifier)
+    semantic_phone = DriverActionClassificationResult(
+        label="phone_call",
+        confidence=0.91,
+        scores={"phone_call": 0.91, "smoking": 0.09},
+    )
+    semantic_smoking = DriverActionClassificationResult(
+        label="smoking",
+        confidence=0.78,
+        scores={"phone_call": 0.12, "smoking": 0.78},
+    )
+
+    assert pipeline._semantic_action_confirmed(semantic_phone, "phone_call")
+    assert not pipeline._semantic_action_confirmed(semantic_phone, "smoking")
+    assert pipeline._semantic_action_confirmed(semantic_smoking, "smoking")
+    assert not pipeline._semantic_action_confirmed(None, "phone_call")
+
+
+def test_action_candidates_remain_backward_compatible_without_semantic_verifier() -> None:
+    pipeline = _build_pipeline(semantic_action_verifier=None)
+
+    assert pipeline._semantic_action_confirmed(None, "phone_call")
+    assert pipeline._semantic_action_confirmed(None, "smoking")
+
+
+def test_looking_back_requires_sustained_high_absolute_yaw_orientation() -> None:
     pipeline = _build_pipeline(
         looking_back_min_yaw_deg=70.0,
         looking_back_min_duration_s=1.0,
@@ -1632,6 +1789,53 @@ def test_looking_back_requires_sustained_high_right_yaw_orientation() -> None:
         FaceOrientationResult(pitch=0.0, yaw=-75.0, roll=0.0),
         2200,
     ) is None
+    assert pipeline._update_looking_back_from_face_orientation(
+        "1",
+        "sol",
+        FaceOrientationResult(pitch=0.0, yaw=-75.0, roll=0.0),
+        3200,
+    ) == ("looking_back", 0.8333)
+
+
+def test_looking_back_window_tolerates_one_noisy_yaw_sample() -> None:
+    pipeline = _build_pipeline(
+        looking_back_min_yaw_deg=70.0,
+        looking_back_min_duration_s=1.0,
+    )
+
+    for timestamp_ms, yaw in [(0, 76.0), (300, 64.0), (600, 78.0)]:
+        assert pipeline._update_looking_back_from_face_orientation(
+            "1",
+            "sag",
+            FaceOrientationResult(pitch=0.0, yaw=yaw, roll=0.0),
+            timestamp_ms,
+        ) is None
+    assert pipeline._update_looking_back_from_face_orientation(
+        "1",
+        "sag",
+        FaceOrientationResult(pitch=0.0, yaw=80.0, roll=0.0),
+        1000,
+    ) == ("looking_back", 0.8556)
+
+
+def test_short_but_sustained_rear_glance_uses_configured_duration() -> None:
+    pipeline = _build_pipeline(
+        looking_back_min_yaw_deg=70.0,
+        looking_back_min_duration_s=0.7,
+    )
+
+    assert pipeline._update_looking_back_from_face_orientation(
+        "1",
+        "sol",
+        FaceOrientationResult(pitch=0.0, yaw=-82.0, roll=0.0),
+        0,
+    ) is None
+    assert pipeline._update_looking_back_from_face_orientation(
+        "1",
+        "sol",
+        FaceOrientationResult(pitch=0.0, yaw=-84.0, roll=0.0),
+        720,
+    ) == ("looking_back", 0.9222)
 
 
 def test_looking_back_requires_scale_eligible_vehicle() -> None:
@@ -1705,6 +1909,30 @@ def test_phone_primary_suppresses_attention_support_label() -> None:
     )
     assert "smoking" in smoking_labels
     assert "driver_attention_off_center" in smoking_labels
+
+    looking_back_labels = pipeline._build_derived_labels(
+        behavior_label="normal",
+        face_orientation_label="sol",
+        attention_off_center=True,
+        fatigue_metrics=None,
+        kinematic_metrics=None,
+        supporting_objects=[],
+        driver_action_labels=["looking_back"],
+    )
+    assert "looking_back" in looking_back_labels
+    assert "driver_attention_off_center" not in looking_back_labels
+
+    water_labels = pipeline._build_derived_labels(
+        behavior_label="normal",
+        face_orientation_label="sag",
+        attention_off_center=True,
+        fatigue_metrics=None,
+        kinematic_metrics=None,
+        supporting_objects=[],
+        driver_action_labels=["water_drinking"],
+    )
+    assert "water_drinking" in water_labels
+    assert "driver_attention_off_center" not in water_labels
 
 
 def test_phone_primary_suppresses_attention_explanation_tag() -> None:
@@ -1993,6 +2221,21 @@ def test_offline_pipeline_plate_lock_reduces_plate_and_ocr_calls(tmp_path: Path)
     assert plate_detector.calls < len(events)
     assert ocr_model.calls < len(events)
     assert any(event.plate_text == "34ABC123" for event in events)
+
+
+def test_plate_metric_speed_keeps_detector_geometry_fresh_after_ocr_lock() -> None:
+    pipeline = _build_pipeline()
+    state = pipeline._plate_state("1")
+    state.locked = True
+    state.last_plate_bbox = BoundingBox(x_min=10, y_min=10, x_max=80, y_max=30)
+    pipeline.locked_plate_interval_frames = 10
+
+    assert pipeline._should_run_plate_detector(track_id="1", sample_count=2) is False
+
+    pipeline.plate_metric_estimator = object()
+    pipeline.plate_metric_accept_speed = True
+
+    assert pipeline._should_run_plate_detector(track_id="1", sample_count=2) is True
 
 
 def test_offline_pipeline_cabin_cache_reuses_labels_between_inference_steps(tmp_path: Path) -> None:

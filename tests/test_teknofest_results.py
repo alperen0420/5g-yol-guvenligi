@@ -343,7 +343,7 @@ def test_vehicle_summary_prefers_plate_bearing_track_over_plateless_visual_distr
             )
         )
 
-    result = build_teknofest_results(rows, video_id="IMG_0193.mp4")
+    result = build_teknofest_results(rows, video_id="synthetic_vehicle.mp4")
 
     assert result["arac_bilgisi"]["tip"] == "sedan"
     assert result["arac_bilgisi"]["plaka"] == "06BUY539"
@@ -380,10 +380,110 @@ def test_vehicle_summary_uses_dominant_type_within_selected_track():
         )
     )
 
-    result = build_teknofest_results(rows, video_id="IMG_0193.mp4")
+    result = build_teknofest_results(rows, video_id="synthetic_vehicle.mp4")
 
     assert result["arac_bilgisi"]["tip"] == "sedan"
     assert result["arac_bilgisi"]["plaka"] == "06BUY539"
+
+
+def test_vehicle_summary_prefers_track_balanced_semantic_consensus():
+    rows = [
+        _base_event(
+            event_id=f"view-{index}",
+            ts_ms=1000 + index * 100,
+            vehicle_type="sedan",
+            vehicle_type_conf=0.55,
+            vehicle_type_model="Jordo23/vehicle-classifier",
+        )
+        for index in range(8)
+    ]
+    rows.append(
+        {
+            "event_id": "semantic-summary",
+            "video_or_stream_id": "video_001.mp4",
+            "ts_ms": 1500,
+            "track_id": "vehicle-summary",
+            "analysis_scope": "vehicle_summary",
+            "vehicle_type": "suv",
+            "vehicle_type_conf": 0.91,
+            "vehicle_type_model": "clip-temporal-consensus",
+        }
+    )
+
+    result = build_teknofest_results(rows, video_id="video_001.mp4")
+
+    assert result["arac_bilgisi"]["tip"] == "suv"
+    assert result["arac_bilgisi"]["plaka"] == "34ABC123"
+
+
+def test_vehicle_summary_merges_same_plate_tracks_and_prefers_refined_type_votes():
+    rows = []
+    for track_id, start_ms in (("1", 1000), ("8", 20_000)):
+        for index in range(7):
+            rows.append(
+                _base_event(
+                    event_id=f"fallback-{track_id}-{index}",
+                    ts_ms=start_ms + index * 100,
+                    track_id=track_id,
+                    vehicle_type="car",
+                    vehicle_type_conf=0.94,
+                    vehicle_type_model="yolo-coco",
+                    vehicle_color="siyah",
+                    plate_text="34TC8532",
+                    vehicle_bbox={"x_min": 500, "y_min": 400, "x_max": 1500, "y_max": 1600},
+                )
+            )
+
+    rows.extend(
+        [
+            _base_event(
+                event_id="refined-track-1",
+                ts_ms=1800,
+                track_id="1",
+                vehicle_type="suv",
+                vehicle_type_conf=0.61,
+                vehicle_type_model="jordo23",
+                vehicle_color="siyah",
+                plate_text="34TC8532",
+            ),
+            _base_event(
+                event_id="refined-track-8-a",
+                ts_ms=20_800,
+                track_id="8",
+                vehicle_type="suv",
+                vehicle_type_conf=0.67,
+                vehicle_type_model="jordo23",
+                vehicle_color="siyah",
+                plate_text="34TC8532",
+            ),
+            _base_event(
+                event_id="refined-track-8-b",
+                ts_ms=20_900,
+                track_id="8",
+                vehicle_type="sedan",
+                vehicle_type_conf=0.70,
+                vehicle_type_model="jordo23",
+                vehicle_color="siyah",
+                plate_text="34TC8532",
+            ),
+            _base_event(
+                event_id="other-vehicle",
+                ts_ms=21_000,
+                track_id="99",
+                vehicle_type="kamyon",
+                vehicle_type_conf=0.99,
+                vehicle_type_model="jordo23",
+                vehicle_color="kirmizi",
+                plate_text="06FTV761",
+            ),
+        ]
+    )
+
+    result = build_teknofest_results(rows, video_id="faz2.mp4")
+
+    assert result["arac_bilgisi"]["tip"] == "suv"
+    assert result["arac_bilgisi"]["plaka"] == "34TC8532"
+    assert result["arac_bilgisi"]["renk"] == "siyah"
 
 
 def test_build_teknofest_results_collapses_near_duplicate_labels():
@@ -411,14 +511,19 @@ def test_build_teknofest_results_collapses_near_duplicate_labels():
         ),
     ]
 
-    result = build_teknofest_results(rows, video_id="video_001.mp4", min_event_gap_s=0.5)
+    result = build_teknofest_results(
+        rows,
+        video_id="video_001.mp4",
+        min_event_gap_s=0.5,
+        event_episode_gap_s=0.5,
+    )
 
     assert result["tespitler"] == [
         {
             "zaman_saniye": 1.0,
             "kategori": "sofor_eylemi",
             "etiket": "telefonla_konusma",
-            "confidence_score": 0.80,
+            "confidence_score": 0.95,
         },
         {
             "zaman_saniye": 1.9,
@@ -426,6 +531,53 @@ def test_build_teknofest_results_collapses_near_duplicate_labels():
             "etiket": "telefonla_konusma",
             "confidence_score": 0.83,
         },
+    ]
+
+
+def test_build_teknofest_results_maps_speed_independent_motion_to_slalom():
+    result = build_teknofest_results(
+        [
+            _base_event(
+                event_id="motion-slalom",
+                ts_ms=4200,
+                derived_labels=["slalom_motion"],
+                derived_confidences={"slalom_motion": 0.86},
+            )
+        ],
+        video_id="video_001.mp4",
+    )
+
+    assert result["tespitler"] == [
+        {
+            "zaman_saniye": 4.2,
+            "kategori": "sofor_eylemi",
+            "etiket": "slalom",
+            "confidence_score": 0.86,
+        }
+    ]
+
+
+def test_build_teknofest_results_collapses_sustained_signal_to_one_episode():
+    rows = [
+        _base_event(
+            event_id=f"slalom-{index}",
+            ts_ms=1000 + index * 600,
+            behavior_label="normal",
+            derived_labels=["dangerous_driving"],
+            derived_confidences={"dangerous_driving": confidence},
+        )
+        for index, confidence in enumerate((0.71, 0.82, 0.96, 0.88))
+    ]
+
+    result = build_teknofest_results(rows, video_id="video_001.mp4")
+
+    assert result["tespitler"] == [
+        {
+            "zaman_saniye": 1.0,
+            "kategori": "sofor_eylemi",
+            "etiket": "slalom",
+            "confidence_score": 0.96,
+        }
     ]
 
 

@@ -33,6 +33,8 @@ VISIBLE_FACE_IMAGE_SIZE = 1280
 VEHICLE_MODEL_PATH = Path("yolov8s.pt")
 VEHICLE_CLASS_NAMES = {"car", "truck", "bus"}
 MIN_MAIN_VEHICLE_CONFIDENCE = 0.25
+FACE_BATCH_SIZE = 8
+LOW_LIGHT_FACE_IMAGE_SIZE = 640
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +49,7 @@ class FaceObservation:
     y_min_rel: float | None = None
     x_max_rel: float | None = None
     y_max_rel: float | None = None
+    vehicle_track_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +58,7 @@ class PassengerSeatDecision:
     hits: int
     confidence: float
     first_ts_ms: int
+    event_ts_ms: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,6 +98,16 @@ class _FaceTrack:
 class _PassengerCandidate:
     kind: str
     track: _FaceTrack
+
+
+@dataclass(slots=True)
+class _PassengerFrameSample:
+    ts_ms: int
+    frame: Any
+    enhanced_frame: Any
+    vehicle_bbox: Any
+    roi: Any
+    vehicle_track_id: str | None
 
 
 def confirm_passenger_faces(
@@ -203,6 +217,9 @@ def confirm_passenger_faces(
             continue
         if _is_edge_artifact_track(cleaned):
             continue
+        if _is_front_passenger_track(cleaned, driver):
+            passenger_candidates.append(_PassengerCandidate(kind="front_visible", track=cleaned))
+            continue
         if (
             candidate_kind == "standard_visible"
             and _looks_like_front_seat_exit_track(cleaned, driver)
@@ -236,7 +253,7 @@ def confirm_passenger_faces(
     if not passenger_candidates:
         return []
 
-    assignments = _assign_rear_seats(passenger_candidates)
+    assignments = _assign_passenger_seats(passenger_candidates)
 
     return [
         PassengerSeatDecision(
@@ -244,6 +261,7 @@ def confirm_passenger_faces(
             hits=track.hits,
             confidence=_round_confidence(track.mean_confidence),
             first_ts_ms=track.first_ts_ms,
+            event_ts_ms=(track.first_ts_ms if label == "passenger:front" else track.last_ts_ms),
         )
         for label, track in assignments
     ]
@@ -255,7 +273,7 @@ def run_passenger_selector(
     app_root: Path | str,
     run_dir: Path | str | None = None,
     sample_interval_s: float = 0.2,
-    max_samples: int = 120,
+    max_samples: int = 360,
 ) -> list[dict[str, Any]]:
     """Return runtime-style passenger events for the official exporter."""
 
@@ -264,7 +282,6 @@ def run_passenger_selector(
     vehicle_model_path = app_root / VEHICLE_MODEL_PATH
     visible_face_model_path = app_root / VISIBLE_FACE_MODEL_PATH
     low_light_face_model_path = app_root / LOW_LIGHT_FACE_MODEL_PATH
-    _require_file(vehicle_model_path)
     _require_file(visible_face_model_path)
     _require_file(low_light_face_model_path)
 
@@ -273,12 +290,16 @@ def run_passenger_selector(
     from pipeline.runtime.components import FaceAnchorModel, YoloDetectorModel, YoloFaceDetectorModel
     from pipeline.schemas import BoundingBox
 
-    vehicle_model = YoloDetectorModel(
-        vehicle_model_path,
-        score_threshold=0.08,
-        class_names=VEHICLE_CLASS_NAMES,
-        image_size=960,
-    )
+    track_hints = load_primary_vehicle_track_hints(run_dir)
+    vehicle_model = None
+    if not track_hints:
+        _require_file(vehicle_model_path)
+        vehicle_model = YoloDetectorModel(
+            vehicle_model_path,
+            score_threshold=0.08,
+            class_names=VEHICLE_CLASS_NAMES,
+            image_size=960,
+        )
     visible_face_model = YoloFaceDetectorModel(
         visible_face_model_path,
         score_threshold=VISIBLE_FACE_SCORE_THRESHOLD,
@@ -287,18 +308,30 @@ def run_passenger_selector(
     low_light_face_model = FaceAnchorModel(
         low_light_face_model_path,
         min_confidence=LOW_LIGHT_FACE_SCORE_THRESHOLD,
-        image_size=960,
+        image_size=LOW_LIGHT_FACE_IMAGE_SIZE,
     )
-    track_hints = load_primary_vehicle_track_hints(run_dir)
     use_primary_track = bool(track_hints)
-    timestamps = _sample_timestamps(input_path, sample_interval_s=sample_interval_s, max_samples=max_samples)
+    timestamps = (
+        _sample_track_hint_timestamps(
+            track_hints,
+            sample_interval_s=sample_interval_s,
+            max_samples=max_samples,
+        )
+        if track_hints
+        else _sample_timestamps(input_path, sample_interval_s=sample_interval_s, max_samples=max_samples)
+    )
     if not timestamps:
         return []
 
     observations: list[FaceObservation] = []
+    pending_samples: list[_PassengerFrameSample] = []
+    frame_width = 0
+    frame_height = 0
     cap = cv2.VideoCapture(str(input_path))
     try:
         fps = cap.get(cv2.CAP_PROP_FPS) or 0.0
+        frame_width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
+        frame_height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
         if fps <= 0.0:
             return []
         for ts_ms in timestamps:
@@ -309,7 +342,7 @@ def run_passenger_selector(
             track_hint = select_vehicle_track_hint(track_hints, ts_ms, max_gap_ms=800)
             if use_primary_track and track_hint is None:
                 continue
-            detections = vehicle_model.predict(frame)
+            detections = vehicle_model.predict(frame) if vehicle_model is not None else []
             vehicle_bbox = _select_main_vehicle_bbox(
                 detections,
                 frame.shape,
@@ -321,44 +354,120 @@ def run_passenger_selector(
             roi = _face_search_roi(vehicle_bbox, frame.shape, BoundingBox)
             if roi is None:
                 continue
-            frame_observations: list[FaceObservation] = []
-            enhanced_frame = _enhance_low_light_frame(frame)
-            for source_frame, source in ((frame, "yolo_face"), (enhanced_frame, "yolo_face_enhanced")):
-                for face in visible_face_model.detect_roi(source_frame, roi):
-                    observation = _face_to_observation(
-                        face.bbox,
-                        vehicle_bbox,
-                        face.confidence,
-                        ts_ms=ts_ms,
-                        source=source,
-                    )
-                    if observation is None:
-                        continue
-                    if _has_nearby_observation(observation, frame_observations, max_distance=0.06):
-                        continue
-                    frame_observations.append(observation)
-                    observations.append(observation)
-            for face in low_light_face_model.detect_roi(enhanced_frame, roi):
-                observation = _face_to_observation(
-                    face.bbox,
-                    vehicle_bbox,
-                    face.confidence,
+            pending_samples.append(
+                _PassengerFrameSample(
                     ts_ms=ts_ms,
-                    source="scrfd_low_light",
+                    frame=frame,
+                    enhanced_frame=_enhance_low_light_frame(frame),
+                    vehicle_bbox=vehicle_bbox,
+                    roi=roi,
+                    vehicle_track_id=track_hint.track_id if track_hint is not None else None,
                 )
-                if observation is None:
-                    continue
-                if not _is_scrfd_low_light_candidate_observation(observation):
-                    continue
-                if _has_nearby_observation(observation, frame_observations, max_distance=0.08):
-                    continue
-                frame_observations.append(observation)
-                observations.append(observation)
+            )
+            if len(pending_samples) >= FACE_BATCH_SIZE:
+                _append_face_observations(
+                    pending_samples,
+                    visible_face_model=visible_face_model,
+                    low_light_face_model=low_light_face_model,
+                    observations=observations,
+                )
+                pending_samples.clear()
+        if pending_samples:
+            _append_face_observations(
+                pending_samples,
+                visible_face_model=visible_face_model,
+                low_light_face_model=low_light_face_model,
+                observations=observations,
+            )
     finally:
         cap.release()
 
-    decisions = confirm_passenger_faces(observations)
-    return _passenger_events(input_path=input_path, decisions=decisions)
+    observations_by_vehicle_track: dict[str, list[FaceObservation]] = {}
+    for observation in observations:
+        vehicle_track_id = observation.vehicle_track_id or "untracked"
+        observations_by_vehicle_track.setdefault(vehicle_track_id, []).append(observation)
+
+    events: list[dict[str, Any]] = []
+    preferred_rear_timestamps = _best_visibility_timestamps_by_track(
+        track_hints,
+        frame_width=frame_width,
+        frame_height=frame_height,
+    )
+    for vehicle_track_id, track_observations in observations_by_vehicle_track.items():
+        decisions = confirm_passenger_faces(track_observations)
+        events.extend(
+            _passenger_events(
+                input_path=input_path,
+                decisions=decisions,
+                vehicle_track_id=vehicle_track_id,
+                preferred_rear_ts_ms=preferred_rear_timestamps.get(vehicle_track_id),
+            )
+        )
+    return events
+
+
+def _append_face_observations(
+    samples: list[_PassengerFrameSample],
+    *,
+    visible_face_model: Any,
+    low_light_face_model: Any,
+    observations: list[FaceObservation],
+) -> None:
+    original_faces = visible_face_model.detect_rois(
+        [(sample.frame, sample.roi) for sample in samples],
+        batch_size=FACE_BATCH_SIZE,
+    )
+    enhanced_faces = visible_face_model.detect_rois(
+        [(sample.enhanced_frame, sample.roi) for sample in samples],
+        batch_size=FACE_BATCH_SIZE,
+    )
+    for sample, original, enhanced in zip(samples, original_faces, enhanced_faces, strict=True):
+        frame_observations: list[FaceObservation] = []
+        for faces, source in ((original, "yolo_face"), (enhanced, "yolo_face_enhanced")):
+            for face in faces:
+                observation = _face_to_observation(
+                    face.bbox,
+                    sample.vehicle_bbox,
+                    face.confidence,
+                    ts_ms=sample.ts_ms,
+                    source=source,
+                    vehicle_track_id=sample.vehicle_track_id,
+                )
+                if observation is None:
+                    continue
+                if _has_nearby_observation(observation, frame_observations, max_distance=0.06):
+                    continue
+                frame_observations.append(observation)
+                observations.append(observation)
+        if not _needs_low_light_face_fallback(frame_observations):
+            continue
+        for face in low_light_face_model.detect_roi(sample.enhanced_frame, sample.roi):
+            observation = _face_to_observation(
+                face.bbox,
+                sample.vehicle_bbox,
+                face.confidence,
+                ts_ms=sample.ts_ms,
+                source="scrfd_low_light",
+                vehicle_track_id=sample.vehicle_track_id,
+            )
+            if observation is None or not _is_scrfd_low_light_candidate_observation(observation):
+                continue
+            if _has_nearby_observation(observation, frame_observations, max_distance=0.08):
+                continue
+            frame_observations.append(observation)
+            observations.append(observation)
+
+
+def _needs_low_light_face_fallback(observations: list[FaceObservation]) -> bool:
+    """Run SCRFD only when the visible-light detector found no driver anchor."""
+
+    return not any(
+        observation.source in {"yolo_face", "yolo_face_enhanced"}
+        and observation.confidence >= 0.55
+        and observation.x_rel >= 0.50
+        and observation.y_rel <= 0.38
+        for observation in observations
+    )
 
 
 def _build_face_tracks(
@@ -407,7 +516,22 @@ def _driver_reference_tracks(driver_candidates: list[_FaceTrack], driver: _FaceT
     for track in driver_candidates:
         if track == driver:
             continue
-        if _track_separation(track, driver) <= 0.12 or _looks_like_same_moving_face(track, driver):
+        if _tracks_overlap(track, driver) and _track_separation(track, driver) <= 0.09:
+            references.append(track)
+            continue
+        width_ratio = max(track.mean_width_rel, driver.mean_width_rel) / max(
+            min(track.mean_width_rel, driver.mean_width_rel),
+            1e-6,
+        )
+        if (
+            track.mean_x_rel >= 0.58
+            and driver.mean_x_rel >= 0.58
+            and abs(track.mean_y_rel - driver.mean_y_rel) <= 0.10
+            and width_ratio <= 1.65
+        ):
+            references.append(track)
+            continue
+        if _looks_like_strict_driver_continuation(track, driver) and _track_follows_driver_prediction(track, driver):
             references.append(track)
     return references
 
@@ -567,9 +691,39 @@ def _is_final_passenger_candidate(kind: str, track: _FaceTrack, driver: _FaceTra
         return False
     if not 0.20 <= track.mean_x_rel <= 0.85:
         return False
+    width_values = [observation.width_rel for observation in track.observations]
+    width_variation = max(width_values) / max(min(width_values), 1e-6)
+    if track.hits <= 2 and width_variation > 1.5:
+        return False
     if _is_long_mixed_visible_rear_track(track):
         return True
     if track.mean_confidence >= 0.50:
+        return True
+    visible_confidences = [
+        observation.confidence
+        for observation in track.observations
+        if observation.source in {"yolo_face", "yolo_face_enhanced"}
+    ]
+    x_values = [observation.x_rel for observation in track.observations]
+    if (
+        track.hits >= 2
+        and track.last_ts_ms - track.first_ts_ms >= 200
+        and track.mean_y_rel >= 0.20
+        and visible_confidences
+        and max(visible_confidences) >= 0.65
+        and track.mean_confidence >= 0.30
+        and width_variation <= 1.8
+        and max(x_values) - min(x_values) <= 0.15
+    ):
+        return True
+    if (
+        track.hits >= 3
+        and track.last_ts_ms - track.first_ts_ms >= 400
+        and len(visible_confidences) >= 2
+        and track.mean_y_rel >= 0.20
+        and max(visible_confidences) >= 0.45
+        and track.mean_confidence >= 0.38
+    ):
         return True
     return track.hits >= 3 and track.mean_confidence >= 0.45
 
@@ -635,18 +789,58 @@ def _has_concurrent_separate_driver_evidence(track: _FaceTrack, driver: _FaceTra
     return False
 
 
-def _assign_rear_seats(candidates: list[_PassengerCandidate]) -> list[tuple[str, _FaceTrack]]:
-    selected = _select_separated_passenger_candidates(candidates)
+def _assign_passenger_seats(candidates: list[_PassengerCandidate]) -> list[tuple[str, _FaceTrack]]:
+    assignments: list[tuple[str, _FaceTrack]] = []
+    front_candidates = [candidate for candidate in candidates if candidate.kind == "front_visible"]
+    if front_candidates:
+        front = max(front_candidates, key=_passenger_candidate_rank).track
+        assignments.append(("passenger:front", front))
+
+    rear_candidates = [candidate for candidate in candidates if candidate.kind != "front_visible"]
+    selected = _select_separated_passenger_candidates(rear_candidates)
     if not selected:
-        return []
+        return assignments
     if len(selected) == 1:
         label = "passenger:rear_left" if selected[0].mean_x_rel <= 0.55 else "passenger:rear_right"
-        return [(label, selected[0])]
+        assignments.append((label, selected[0]))
+        return assignments
     left, right = sorted(selected[:2], key=lambda track: track.mean_x_rel)
-    return [
-        ("passenger:rear_left", left),
-        ("passenger:rear_right", right),
-    ]
+    assignments.extend(
+        [
+            ("passenger:rear_left", left),
+            ("passenger:rear_right", right),
+        ]
+    )
+    return assignments
+
+
+def _is_front_passenger_track(track: _FaceTrack, driver: _FaceTrack) -> bool:
+    """Identify a front passenger from concurrent, same-depth face evidence."""
+
+    concurrent_pairs = _concurrent_face_pairs(track, driver, max_time_gap_ms=300)
+    if len(concurrent_pairs) < 4:
+        return False
+    if track.last_ts_ms - track.first_ts_ms < 1000:
+        return False
+    if not _has_visible_detector_support(track):
+        return False
+    visible_hits = sum(
+        observation.source in {"yolo_face", "yolo_face_enhanced"}
+        for observation in track.observations
+    )
+    if visible_hits < 4 or visible_hits / max(track.hits, 1) < 0.50:
+        return False
+
+    compatible_pairs = 0
+    for passenger_observation, driver_observation in concurrent_pairs:
+        width_ratio = passenger_observation.width_rel / max(driver_observation.width_rel, 1e-6)
+        if (
+            passenger_observation.x_rel <= driver_observation.x_rel - 0.10
+            and abs(passenger_observation.y_rel - driver_observation.y_rel) <= 0.10
+            and 0.65 <= width_ratio <= 1.55
+        ):
+            compatible_pairs += 1
+    return compatible_pairs >= max(4, int(round(len(concurrent_pairs) * 0.60)))
 
 
 def _select_separated_passenger_candidates(candidates: list[_PassengerCandidate]) -> list[_FaceTrack]:
@@ -711,6 +905,71 @@ def _looks_like_same_moving_face(first: _FaceTrack, second: _FaceTrack) -> bool:
         1e-6,
     )
     return width_ratio <= 1.8
+
+
+def _tracks_overlap(first: _FaceTrack, second: _FaceTrack) -> bool:
+    return first.first_ts_ms <= second.last_ts_ms and second.first_ts_ms <= first.last_ts_ms
+
+
+def _looks_like_strict_driver_continuation(track: _FaceTrack, driver: _FaceTrack) -> bool:
+    """Link only a geometrically continuous driver fragment.
+
+    Passenger faces often become visible immediately after the driver is occluded. A
+    loose moving-face rule merges those people into the driver. Driver fragments must
+    therefore preserve position, scale, and vertical placement across a short gap.
+    """
+
+    if _tracks_overlap(track, driver):
+        return False
+    if track.first_ts_ms < driver.first_ts_ms:
+        track, driver = driver, track
+    gap_ms = track.first_ts_ms - driver.last_ts_ms
+    if gap_ms < 0 or gap_ms > 500:
+        return False
+    previous = max(driver.observations, key=lambda observation: observation.ts_ms)
+    current = min(track.observations, key=lambda observation: observation.ts_ms)
+    width_ratio = max(previous.width_rel, current.width_rel) / max(
+        min(previous.width_rel, current.width_rel),
+        1e-6,
+    )
+    return (
+        _face_distance(previous, current) <= 0.075
+        and abs(previous.y_rel - current.y_rel) <= 0.055
+        and width_ratio <= 1.35
+    )
+
+
+def _track_follows_driver_prediction(track: _FaceTrack, driver: _FaceTrack) -> bool:
+    close_observations = 0
+    checked_observations = 0
+    for observation in track.observations:
+        predicted = _predict_driver_position(driver, observation.ts_ms)
+        if predicted is None:
+            continue
+        checked_observations += 1
+        predicted_x, predicted_y = predicted
+        distance = ((observation.x_rel - predicted_x) ** 2 + (observation.y_rel - predicted_y) ** 2) ** 0.5
+        if distance <= 0.10:
+            close_observations += 1
+    return checked_observations >= 2 and close_observations >= max(2, int(round(checked_observations * 0.70)))
+
+
+def _concurrent_face_pairs(
+    first: _FaceTrack,
+    second: _FaceTrack,
+    *,
+    max_time_gap_ms: int,
+) -> list[tuple[FaceObservation, FaceObservation]]:
+    pairs: list[tuple[FaceObservation, FaceObservation]] = []
+    for observation in first.observations:
+        nearest = min(
+            second.observations,
+            key=lambda candidate: abs(candidate.ts_ms - observation.ts_ms),
+            default=None,
+        )
+        if nearest is not None and abs(nearest.ts_ms - observation.ts_ms) <= max_time_gap_ms:
+            pairs.append((observation, nearest))
+    return pairs
 
 
 def _is_edge_artifact_track(track: _FaceTrack) -> bool:
@@ -886,6 +1145,27 @@ def _sample_timestamps(path: Path, *, sample_interval_s: float, max_samples: int
     return timestamps
 
 
+def _sample_track_hint_timestamps(
+    hints: list[VehicleTrackHint],
+    *,
+    sample_interval_s: float,
+    max_samples: int,
+) -> list[int]:
+    minimum_gap_ms = max(100, int(round(float(sample_interval_s) * 1000.0)))
+    selected: list[int] = []
+    last_by_track: dict[str, int] = {}
+    for hint in sorted(hints, key=lambda item: (item.ts_ms, item.track_id)):
+        previous = last_by_track.get(hint.track_id)
+        if previous is not None and hint.ts_ms - previous < minimum_gap_ms:
+            continue
+        selected.append(hint.ts_ms)
+        last_by_track[hint.track_id] = hint.ts_ms
+    if max_samples > 0 and len(selected) > max_samples:
+        stride = max(1, round(len(selected) / max_samples))
+        selected = selected[::stride][:max_samples]
+    return selected
+
+
 def _frame_index_for_timestamp(ts_ms: int, fps: float) -> int:
     if fps <= 0.0:
         return 0
@@ -1029,6 +1309,7 @@ def _face_to_observation(
     *,
     ts_ms: int,
     source: str = "manual",
+    vehicle_track_id: str | None = None,
 ) -> FaceObservation | None:
     vehicle_width = vehicle_bbox.x_max - vehicle_bbox.x_min
     vehicle_height = vehicle_bbox.y_max - vehicle_bbox.y_min
@@ -1048,6 +1329,7 @@ def _face_to_observation(
         y_min_rel=(face_bbox.y_min - vehicle_bbox.y_min) / vehicle_height,
         x_max_rel=(face_bbox.x_max - vehicle_bbox.x_min) / vehicle_width,
         y_max_rel=(face_bbox.y_max - vehicle_bbox.y_min) / vehicle_height,
+        vehicle_track_id=vehicle_track_id,
     )
 
 
@@ -1055,22 +1337,62 @@ def _passenger_events(
     *,
     input_path: Path,
     decisions: list[PassengerSeatDecision],
+    vehicle_track_id: str = "untracked",
+    preferred_rear_ts_ms: int | None = None,
 ) -> list[dict[str, Any]]:
-    if not decisions:
-        return []
-    labels = [decision.label for decision in decisions]
-    confidences = {decision.label: decision.confidence for decision in decisions}
     return [
         {
             "video_or_stream_id": input_path.name,
-            "track_id": "passenger",
-            "ts_ms": min(decision.first_ts_ms for decision in decisions),
+            "track_id": f"passenger:{vehicle_track_id}",
+            "ts_ms": _passenger_event_timestamp(
+                decision,
+                preferred_rear_ts_ms=preferred_rear_ts_ms,
+            ),
             "behavior_label": "normal",
             "behavior_conf": 0.0,
-            "derived_labels": labels,
-            "derived_confidences": confidences,
+            "derived_labels": [decision.label],
+            "derived_confidences": {decision.label: decision.confidence},
         }
+        for decision in decisions
     ]
+
+
+def _passenger_event_timestamp(
+    decision: PassengerSeatDecision,
+    *,
+    preferred_rear_ts_ms: int | None,
+) -> int:
+    detected_ts_ms = decision.event_ts_ms if decision.event_ts_ms is not None else decision.first_ts_ms
+    if decision.label == "passenger:front" or preferred_rear_ts_ms is None:
+        return detected_ts_ms
+    if abs(int(preferred_rear_ts_ms) - int(detected_ts_ms)) > 4000:
+        return detected_ts_ms
+    return int(preferred_rear_ts_ms)
+
+
+def _best_visibility_timestamps_by_track(
+    hints: list[Any],
+    *,
+    frame_width: int,
+    frame_height: int,
+) -> dict[str, int]:
+    """Choose a near-camera view before the terminal frame-exit phase."""
+
+    if frame_width <= 0 or frame_height <= 0:
+        return {}
+    grouped: dict[str, list[Any]] = {}
+    for hint in hints:
+        grouped.setdefault(str(hint.track_id), []).append(hint)
+    selected: dict[str, int] = {}
+    for track_id, track_hints in grouped.items():
+        ordered = sorted(track_hints, key=lambda hint: hint.ts_ms)
+        if not ordered:
+            continue
+        # At the 80th percentile the cabin is generally large enough for a
+        # reliable annotation while the final clipped/empty tail is excluded.
+        index = min(len(ordered) - 1, max(0, round((len(ordered) - 1) * 0.80)))
+        selected[track_id] = int(ordered[index].ts_ms)
+    return selected
 
 
 def _require_file(path: Path) -> None:

@@ -7,6 +7,7 @@ from pipeline.delivery.track_hints import (
     load_primary_vehicle_track_hints,
     load_vehicle_track_hints,
     select_primary_vehicle_track,
+    select_primary_vehicle_tracks,
     select_vehicle_track_hint,
 )
 
@@ -182,3 +183,76 @@ def test_primary_track_hint_does_not_switch_after_selected_track_exits(tmp_path:
 
     assert {hint.track_id for hint in hints} == {"main"}
     assert select_vehicle_track_hint(hints, 5200, max_gap_ms=800) is None
+
+
+def test_primary_track_hints_link_scene_cut_fragments_by_plate_and_appearance(tmp_path: Path) -> None:
+    rows: list[dict[str, object]] = []
+    for track_id, start_ms, plate in (("scene-a", 1000, "34TC8532"), ("scene-b", 9000, "34IC8532")):
+        for index in range(8):
+            rows.append(
+                {
+                    "ts_ms": start_ms + index * 100,
+                    "track_id": track_id,
+                    "analysis_scope": "detailed",
+                    "vehicle_bbox": [200 + index, 100, 700 + index, 600],
+                    "vehicle_conf": 0.90,
+                    "vehicle_label": "car",
+                    "vehicle_type": "suv",
+                    "vehicle_color": "siyah",
+                    "plate_text": plate,
+                }
+            )
+    _write_jsonl(tmp_path / "runtime" / "events.jsonl", rows)
+
+    hints = load_primary_vehicle_track_hints(tmp_path / "runtime")
+
+    assert {hint.track_id for hint in hints} == {"scene-a", "scene-b"}
+
+
+def test_primary_track_hints_tolerate_viewpoint_type_disagreement_for_fuzzy_plate() -> None:
+    rows: list[dict[str, object]] = []
+    for track_id, start_ms, plate, vehicle_type in (
+        ("front", 1000, "34TC8532", "suv"),
+        ("side", 9000, "34IC8532", "sedan"),
+    ):
+        for index in range(8):
+            rows.append(
+                {
+                    "ts_ms": start_ms + index * 100,
+                    "track_id": track_id,
+                    "analysis_scope": "detailed",
+                    "vehicle_bbox": [200 + index, 100, 700 + index, 600],
+                    "vehicle_conf": 0.90,
+                    "vehicle_label": "car",
+                    "vehicle_type": vehicle_type,
+                    "vehicle_color": "siyah",
+                    "plate_text": plate,
+                }
+            )
+
+    tracks = select_primary_vehicle_tracks(rows)
+
+    assert {track.track_id for track in tracks} == {"front", "side"}
+
+
+def test_primary_track_set_recovers_long_plate_missing_scene_with_matching_appearance() -> None:
+    rows: list[dict[str, object]] = []
+    for track_id, start_ms, plate in (("anchor", 1000, "34TC8532"), ("later", 9000, None)):
+        for index in range(8):
+            rows.append(
+                {
+                    "ts_ms": start_ms + index * 100,
+                    "track_id": track_id,
+                    "analysis_scope": "detailed",
+                    "vehicle_bbox": [200 + index, 100, 700 + index, 600],
+                    "vehicle_conf": 0.90,
+                    "vehicle_label": "car",
+                    "vehicle_type": "suv",
+                    "vehicle_color": "siyah",
+                    "plate_text": plate,
+                }
+            )
+
+    tracks = select_primary_vehicle_tracks(rows)
+
+    assert [track.track_id for track in tracks] == ["anchor", "later"]

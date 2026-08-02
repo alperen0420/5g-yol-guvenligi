@@ -1,23 +1,55 @@
 from __future__ import annotations
 
 import inspect
+from pathlib import Path
 from types import SimpleNamespace
 
 from pipeline.schemas import BoundingBox
 
 from pipeline.delivery.passenger_selector import (
     FaceObservation,
+    PassengerSeatDecision,
     _FaceTrack,
     _face_search_roi,
     _face_to_observation,
+    _best_visibility_timestamps_by_track,
     _frame_index_for_timestamp,
     _is_scrfd_low_light_candidate_observation,
+    _needs_low_light_face_fallback,
     _select_main_vehicle_bbox,
     _select_main_vehicle,
     confirm_passenger_faces,
+    _passenger_events,
+    _sample_track_hint_timestamps,
     run_passenger_selector,
 )
 from pipeline.delivery.track_hints import VehicleTrackHint
+
+
+def test_low_light_face_fallback_runs_only_without_visible_driver_anchor() -> None:
+    passenger_only = [
+        FaceObservation(
+            ts_ms=1000,
+            x_rel=0.35,
+            y_rel=0.24,
+            width_rel=0.06,
+            confidence=0.80,
+            source="yolo_face",
+        )
+    ]
+    visible_driver = [
+        FaceObservation(
+            ts_ms=1000,
+            x_rel=0.70,
+            y_rel=0.25,
+            width_rel=0.08,
+            confidence=0.80,
+            source="yolo_face",
+        )
+    ]
+
+    assert _needs_low_light_face_fallback(passenger_only)
+    assert not _needs_low_light_face_fallback(visible_driver)
 
 
 def test_single_driver_face_does_not_emit_passenger_labels() -> None:
@@ -134,6 +166,36 @@ def test_rear_passengers_require_stable_non_driver_face_evidence() -> None:
         "passenger:rear_right",
     ]
     assert all(decision.hits == 2 for decision in decisions)
+
+
+def test_front_passenger_requires_concurrent_same_depth_face_track() -> None:
+    observations = []
+    for ts_ms in (0, 250, 500, 750, 1000, 1250):
+        observations.extend(
+            [
+                FaceObservation(
+                    ts_ms=ts_ms,
+                    x_rel=0.68,
+                    y_rel=0.22,
+                    width_rel=0.052,
+                    confidence=0.88,
+                    source="yolo_face",
+                ),
+                FaceObservation(
+                    ts_ms=ts_ms,
+                    x_rel=0.45,
+                    y_rel=0.21,
+                    width_rel=0.050,
+                    confidence=0.84,
+                    source="yolo_face",
+                ),
+            ]
+        )
+
+    decisions = confirm_passenger_faces(observations)
+
+    assert [decision.label for decision in decisions] == ["passenger:front"]
+    assert decisions[0].event_ts_ms == 0
 
 
 def test_one_off_extra_face_is_suppressed_by_stability_gate() -> None:
@@ -812,3 +874,89 @@ def test_frame_index_conversion_avoids_msec_seek_dependency() -> None:
     assert _frame_index_for_timestamp(0, 50.0) == 0
     assert _frame_index_for_timestamp(3400, 50.0) == 170
     assert _frame_index_for_timestamp(5800, 50.0) == 290
+
+
+def test_track_hint_sampling_preserves_each_scene_identity() -> None:
+    hints = [
+        VehicleTrackHint(ts_ms=ts_ms, track_id=track_id, bbox_xyxy=(0, 0, 100, 100))
+        for track_id, base in (("1", 1000), ("8", 9000))
+        for ts_ms in (base, base + 100, base + 200, base + 300)
+    ]
+
+    assert _sample_track_hint_timestamps(hints, sample_interval_s=0.2, max_samples=20) == [
+        1000,
+        1200,
+        9000,
+        9200,
+    ]
+
+
+def test_best_visibility_timestamp_uses_largest_unclipped_vehicle_view() -> None:
+    hints = [
+        VehicleTrackHint(ts_ms=1000, track_id="1", bbox_xyxy=(200, 100, 500, 400)),
+        VehicleTrackHint(ts_ms=1600, track_id="1", bbox_xyxy=(160, 90, 550, 430)),
+        VehicleTrackHint(ts_ms=1800, track_id="1", bbox_xyxy=(120, 80, 600, 460)),
+        VehicleTrackHint(ts_ms=2200, track_id="1", bbox_xyxy=(0, 60, 640, 480)),
+    ]
+
+    selected = _best_visibility_timestamps_by_track(
+        hints,
+        frame_width=640,
+        frame_height=480,
+    )
+
+    assert selected == {"1": 1800}
+
+
+def test_passenger_event_prefers_track_visibility_time_for_rear_seat() -> None:
+    events = _passenger_events(
+        input_path=Path("video.mp4"),
+        vehicle_track_id="8",
+        preferred_rear_ts_ms=6200,
+        decisions=[
+            PassengerSeatDecision(
+                label="passenger:rear_right",
+                hits=4,
+                confidence=0.88,
+                first_ts_ms=3600,
+                event_ts_ms=4200,
+            )
+        ],
+    )
+
+    assert events[0]["ts_ms"] == 6200
+
+def test_passenger_events_keep_independent_seat_timestamps() -> None:
+    events = _passenger_events(
+        input_path=Path("video.mp4"),
+        vehicle_track_id="8",
+        decisions=[
+            PassengerSeatDecision(label="passenger:rear_left", hits=3, confidence=0.81, first_ts_ms=1200),
+            PassengerSeatDecision(label="passenger:rear_right", hits=4, confidence=0.88, first_ts_ms=3400),
+        ],
+    )
+
+    assert [event["ts_ms"] for event in events] == [1200, 3400]
+    assert [event["derived_labels"] for event in events] == [
+        ["passenger:rear_left"],
+        ["passenger:rear_right"],
+    ]
+    assert all(event["track_id"] == "passenger:8" for event in events)
+
+
+def test_passenger_event_uses_representative_visibility_timestamp() -> None:
+    events = _passenger_events(
+        input_path=Path("video.mp4"),
+        vehicle_track_id="8",
+        decisions=[
+            PassengerSeatDecision(
+                label="passenger:rear_right",
+                hits=4,
+                confidence=0.88,
+                first_ts_ms=3000,
+                event_ts_ms=4200,
+            )
+        ],
+    )
+
+    assert events[0]["ts_ms"] == 4200

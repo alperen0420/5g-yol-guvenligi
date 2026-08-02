@@ -1,0 +1,25 @@
+[Unit]
+Description=TEKNOFEST 5G Yol Guvenligi Final Backend
+After=docker.service network-online.target
+Wants=docker.service network-online.target
+
+[Service]
+Type=simple
+User=%i
+Group=%i
+WorkingDirectory=/home/%i/5g-yol-guvenligi
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/%i/5g-yol-guvenligi/services/final_backend/run.sh
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=30
+
+# Backend yalnız çalışma dizini ve Docker soketine ihtiyaç duyar.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/%i/5g-yol-guvenligi /data/final-backend
+
+[Install]
+WantedBy=multi-user.target

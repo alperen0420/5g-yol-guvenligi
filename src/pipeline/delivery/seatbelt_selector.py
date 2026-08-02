@@ -27,6 +27,7 @@ VEHICLE_MODEL_PATH = Path("yolov8s.pt")
 VEHICLE_CLASS_NAMES = {"car", "truck", "bus"}
 PRIMARY_PRESENT_STRONG_SCORE = 0.80
 CONSERVATIVE_ABSENT_WEAK_SCORE = 0.60
+SEATBELT_BATCH_SIZE = 24
 
 
 def run_seatbelt_selector(
@@ -45,13 +46,11 @@ def run_seatbelt_selector(
     vehicle_model_path = app_root / VEHICLE_MODEL_PATH
     _require_file(primary_classifier_path)
     _require_file(conservative_classifier_path)
-    _require_file(vehicle_model_path)
 
     from ultralytics import YOLO
 
     primary_classifier = YOLO(str(primary_classifier_path))
     conservative_classifier = YOLO(str(conservative_classifier_path))
-    vehicle_model = YOLO(str(vehicle_model_path))
     primary_class_names = {int(index): str(name) for index, name in primary_classifier.names.items()}
     conservative_class_names = {int(index): str(name) for index, name in conservative_classifier.names.items()}
     _require_classifier_classes(primary_class_names)
@@ -63,18 +62,23 @@ def run_seatbelt_selector(
 
     primary_records = {"largest": [], "rightmost": [], "lower": []}
     conservative_records = {"largest": [], "rightmost": [], "lower": []}
-    rightmost_start = int(len(samples) * 2 / 3)
     track_hints = load_primary_vehicle_track_hints(run_dir)
     use_primary_track = bool(track_hints)
-    vehicle_class_ids = {
-        int(index)
-        for index, name in vehicle_model.names.items()
-        if str(name).casefold() in VEHICLE_CLASS_NAMES
-    }
+    vehicle_model = None
+    vehicle_class_ids: set[int] = set()
+    if not use_primary_track:
+        _require_file(vehicle_model_path)
+        vehicle_model = YOLO(str(vehicle_model_path))
+        vehicle_class_ids = {
+            int(index)
+            for index, name in vehicle_model.names.items()
+            if str(name).casefold() in VEHICLE_CLASS_NAMES
+        }
 
+    pending_frames: list[tuple[int, Any, dict[str, Any] | None, dict[str, Any] | None, dict[str, Any] | None]] = []
     cap = cv2.VideoCapture(str(input_path))
     try:
-        for sample_index, ts_ms in enumerate(samples):
+        for ts_ms in samples:
             cap.set(cv2.CAP_PROP_POS_MSEC, float(ts_ms))
             ok, frame = cap.read()
             if not ok or frame is None:
@@ -82,106 +86,126 @@ def run_seatbelt_selector(
             track_hint = select_vehicle_track_hint(track_hints, ts_ms, max_gap_ms=1000)
             if use_primary_track and track_hint is None:
                 continue
-            detections = _detect_vehicles(vehicle_model, frame, vehicle_class_ids)
-            largest = _select_vehicle_for_seatbelt(
-                detections,
-                frame.shape,
-                mode="largest",
-                track_hint=track_hint,
-            )
-            lower = _select_vehicle_for_seatbelt(
-                detections,
-                frame.shape,
-                mode="lower",
-                track_hint=track_hint,
-            )
-            _append_prediction(
-                primary_records["largest"],
-                primary_classifier,
-                primary_class_names,
-                frame,
-                largest,
-                ts_ms=ts_ms,
-                source="largest",
-                crop_mode="upper_right",
-            )
-            _append_prediction(
-                conservative_records["largest"],
-                conservative_classifier,
-                conservative_class_names,
-                frame,
-                largest,
-                ts_ms=ts_ms,
-                source="largest",
-                crop_mode="upper_right",
-            )
-            _append_prediction(
-                primary_records["lower"],
-                primary_classifier,
-                primary_class_names,
-                frame,
-                lower,
-                ts_ms=ts_ms,
-                source="lower",
-                crop_mode="upper_right",
-            )
-            _append_prediction(
-                conservative_records["lower"],
-                conservative_classifier,
-                conservative_class_names,
-                frame,
-                lower,
-                ts_ms=ts_ms,
-                source="lower",
-                crop_mode="upper_right",
-            )
-            if sample_index >= rightmost_start:
-                rightmost = _select_vehicle_for_seatbelt(
-                    detections,
-                    frame.shape,
-                    mode="rightmost",
-                    track_hint=track_hint,
+            if track_hint is not None:
+                tracked = _detection_from_track_hint(track_hint, frame.shape)
+                largest = lower = rightmost = tracked
+            else:
+                detections = _detect_vehicles(vehicle_model, frame, vehicle_class_ids)
+                largest = _select_vehicle_for_seatbelt(detections, frame.shape, mode="largest")
+                lower = _select_vehicle_for_seatbelt(detections, frame.shape, mode="lower")
+                rightmost = _select_vehicle_for_seatbelt(detections, frame.shape, mode="rightmost")
+            pending_frames.append((ts_ms, frame, largest, lower, rightmost))
+            if len(pending_frames) >= SEATBELT_BATCH_SIZE:
+                _append_seatbelt_frame_batch(
+                    pending_frames,
+                    primary_records=primary_records,
+                    conservative_records=conservative_records,
+                    primary_classifier=primary_classifier,
+                    conservative_classifier=conservative_classifier,
+                    primary_class_names=primary_class_names,
+                    conservative_class_names=conservative_class_names,
                 )
-                _append_prediction(
-                    primary_records["rightmost"],
-                    primary_classifier,
-                    primary_class_names,
-                    frame,
-                    rightmost,
-                    ts_ms=ts_ms,
-                    source="rightmost",
-                    crop_mode="upper",
-                )
-                _append_prediction(
-                    conservative_records["rightmost"],
-                    conservative_classifier,
-                    conservative_class_names,
-                    frame,
-                    rightmost,
-                    ts_ms=ts_ms,
-                    source="rightmost",
-                    crop_mode="upper",
-                )
+                pending_frames.clear()
+        if pending_frames:
+            _append_seatbelt_frame_batch(
+                pending_frames,
+                primary_records=primary_records,
+                conservative_records=conservative_records,
+                primary_classifier=primary_classifier,
+                conservative_classifier=conservative_classifier,
+                primary_class_names=primary_class_names,
+                conservative_class_names=conservative_class_names,
+            )
     finally:
         cap.release()
 
-    primary_final = _select_final_label(primary_records)
-    conservative_final = _select_final_label(conservative_records)
-    final = _select_dual_model_final(primary_final, conservative_final)
-    if final is None or final["label"] != "seatbelt:absent":
-        return []
+    return _seatbelt_events_from_records(
+        input_path=input_path,
+        primary_records=primary_records,
+        conservative_records=conservative_records,
+    )
 
-    return [
+
+def _seatbelt_events_from_records(
+    *,
+    input_path: Path,
+    primary_records: dict[str, list[dict[str, Any]]],
+    conservative_records: dict[str, list[dict[str, Any]]],
+) -> list[dict[str, Any]]:
+    track_ids = sorted(
         {
-            "video_or_stream_id": input_path.name,
-            "track_id": "seatbelt",
-            "ts_ms": int(final["ts_ms"]),
-            "behavior_label": "normal",
-            "behavior_conf": 0.0,
-            "derived_labels": ["seatbelt:absent"],
-            "derived_confidences": {"seatbelt:absent": float(final["score"])},
+            _record_vehicle_track_id(record)
+            for records in [*primary_records.values(), *conservative_records.values()]
+            for record in records
         }
-    ]
+    )
+    events: list[dict[str, Any]] = []
+    for track_id in track_ids:
+        primary_final = _select_final_label(_records_for_track(primary_records, track_id))
+        conservative_final = _select_final_label(_records_for_track(conservative_records, track_id))
+        final = _select_dual_model_final(primary_final, conservative_final)
+        if final is None or final["label"] != "seatbelt:absent":
+            continue
+        events.append(
+            {
+                "video_or_stream_id": input_path.name,
+                "track_id": f"seatbelt:{track_id}",
+                "ts_ms": int(final["ts_ms"]),
+                "behavior_label": "normal",
+                "behavior_conf": 0.0,
+                "derived_labels": ["seatbelt:absent"],
+                "derived_confidences": {"seatbelt:absent": float(final["score"])},
+            }
+        )
+    return sorted(events, key=lambda event: int(event["ts_ms"]))
+
+
+def _append_seatbelt_frame_batch(
+    frames: list[tuple[int, Any, dict[str, Any] | None, dict[str, Any] | None, dict[str, Any] | None]],
+    *,
+    primary_records: dict[str, list[dict[str, Any]]],
+    conservative_records: dict[str, list[dict[str, Any]]],
+    primary_classifier: Any,
+    conservative_classifier: Any,
+    primary_class_names: dict[int, str],
+    conservative_class_names: dict[int, str],
+) -> None:
+    primary_targets: list[tuple[list[dict[str, Any]], dict[str, Any] | None, str, str, Any, int]] = []
+    conservative_targets: list[tuple[list[dict[str, Any]], dict[str, Any] | None, str, str, Any, int]] = []
+    for ts_ms, frame, largest, lower, rightmost in frames:
+        definitions = (
+            ("largest", largest, "upper_right"),
+            ("lower", lower, "upper_right"),
+            ("rightmost", rightmost, "upper"),
+        )
+        for source, detection, crop_mode in definitions:
+            primary_targets.append((primary_records[source], detection, source, crop_mode, frame, ts_ms))
+            conservative_targets.append(
+                (conservative_records[source], detection, source, crop_mode, frame, ts_ms)
+            )
+    _append_predictions_for_frames(primary_targets, primary_classifier, primary_class_names)
+    _append_predictions_for_frames(
+        conservative_targets,
+        conservative_classifier,
+        conservative_class_names,
+    )
+
+
+def _records_for_track(
+    records: dict[str, list[dict[str, Any]]],
+    track_id: str,
+) -> dict[str, list[dict[str, Any]]]:
+    return {
+        source: [record for record in source_records if _record_vehicle_track_id(record) == track_id]
+        for source, source_records in records.items()
+    }
+
+
+def _record_vehicle_track_id(record: dict[str, Any]) -> str:
+    detection = record.get("det")
+    if isinstance(detection, dict) and detection.get("track_id") not in (None, ""):
+        return str(detection["track_id"])
+    return "untracked"
 
 
 def _require_file(path: Path) -> None:
@@ -387,6 +411,89 @@ def _append_prediction(
     )
 
 
+def _append_predictions(
+    targets: list[tuple[list[dict[str, Any]], dict[str, Any] | None, str, str]],
+    classifier: Any,
+    class_names: dict[int, str],
+    frame: Any,
+    *,
+    ts_ms: int,
+) -> None:
+    prepared: list[tuple[list[dict[str, Any]], dict[str, Any], str, str, list[int], tuple[int, ...]]] = []
+    unique_crops: dict[tuple[int, ...], Any] = {}
+    for records, detection, source, crop_mode in targets:
+        crop_bbox = _crop_vehicle_bbox(frame, detection, crop_mode=crop_mode)
+        if crop_bbox is None or detection is None:
+            continue
+        crop = _crop_frame_bbox(frame, crop_bbox)
+        if crop is None:
+            continue
+        crop_key = tuple(crop_bbox)
+        unique_crops.setdefault(crop_key, crop)
+        prepared.append((records, detection, source, crop_mode, crop_bbox, crop_key))
+    if not prepared:
+        return
+    crop_keys = list(unique_crops)
+    probabilities = _classify_crops(
+        classifier,
+        class_names,
+        [unique_crops[key] for key in crop_keys],
+    )
+    probability_by_crop = dict(zip(crop_keys, probabilities, strict=True))
+    for records, detection, source, crop_mode, crop_bbox, crop_key in prepared:
+        records.append(
+            {
+                "ts_ms": ts_ms,
+                "source": source,
+                "crop_mode": crop_mode,
+                "det": detection,
+                "crop_bbox": crop_bbox,
+                "prob": probability_by_crop[crop_key],
+            }
+        )
+
+
+def _append_predictions_for_frames(
+    targets: list[tuple[list[dict[str, Any]], dict[str, Any] | None, str, str, Any, int]],
+    classifier: Any,
+    class_names: dict[int, str],
+) -> None:
+    prepared: list[
+        tuple[list[dict[str, Any]], dict[str, Any], str, str, list[int], tuple[int, ...], int]
+    ] = []
+    unique_crops: dict[tuple[int, ...], Any] = {}
+    for records, detection, source, crop_mode, frame, ts_ms in targets:
+        crop_bbox = _crop_vehicle_bbox(frame, detection, crop_mode=crop_mode)
+        if crop_bbox is None or detection is None:
+            continue
+        crop = _crop_frame_bbox(frame, crop_bbox)
+        if crop is None:
+            continue
+        crop_key = (int(ts_ms), *crop_bbox)
+        unique_crops.setdefault(crop_key, crop)
+        prepared.append((records, detection, source, crop_mode, crop_bbox, crop_key, ts_ms))
+    if not prepared:
+        return
+    crop_keys = list(unique_crops)
+    probabilities = _classify_crops(
+        classifier,
+        class_names,
+        [unique_crops[key] for key in crop_keys],
+    )
+    probability_by_crop = dict(zip(crop_keys, probabilities, strict=True))
+    for records, detection, source, crop_mode, crop_bbox, crop_key, ts_ms in prepared:
+        records.append(
+            {
+                "ts_ms": ts_ms,
+                "source": source,
+                "crop_mode": crop_mode,
+                "det": detection,
+                "crop_bbox": crop_bbox,
+                "prob": probability_by_crop[crop_key],
+            }
+        )
+
+
 def _append_classified_crop(
     records: list[dict[str, Any]],
     classifier: Any,
@@ -477,7 +584,19 @@ def _crop_frame_bbox(frame: Any, crop_bbox: list[int]) -> Any | None:
 
 
 def _classify_crop(classifier: Any, class_names: dict[int, str], crop: Any) -> dict[str, Any]:
-    result = classifier.predict(crop, imgsz=320, verbose=False)[0]
+    return _classify_crops(classifier, class_names, [crop])[0]
+
+
+def _classify_crops(
+    classifier: Any,
+    class_names: dict[int, str],
+    crops: list[Any],
+) -> list[dict[str, Any]]:
+    results = classifier.predict(crops, imgsz=320, batch=min(32, len(crops)), verbose=False)
+    return [_classification_probability(result, class_names) for result in results]
+
+
+def _classification_probability(result: Any, class_names: dict[int, str]) -> dict[str, Any]:
     values = result.probs.data.detach().cpu().numpy().tolist()
     scores = {class_names[index].casefold(): float(value) for index, value in enumerate(values)}
     seatbelt_probability = float(scores["seatbelt"])
@@ -552,7 +671,7 @@ def _select_model_final_label(
     if largest is None and lower is None:
         return None
     if largest is not None and rightmost is not None and largest["label"] == rightmost["label"]:
-        ts_ms = _first_timestamp_for_label(records["largest"], largest["raw_label"], probability_key=probability_key)
+        ts_ms = _best_timestamp_for_label(records["largest"], largest["raw_label"], probability_key=probability_key)
         return {
             "label": largest["label"],
             "raw_label": largest["raw_label"],
@@ -561,7 +680,7 @@ def _select_model_final_label(
             "source": "largest",
         }
     if lower is not None:
-        ts_ms = _first_timestamp_for_label(records["lower"], lower["raw_label"], probability_key=probability_key)
+        ts_ms = _best_timestamp_for_label(records["lower"], lower["raw_label"], probability_key=probability_key)
         return {
             "label": lower["label"],
             "raw_label": lower["raw_label"],
@@ -569,7 +688,7 @@ def _select_model_final_label(
             "ts_ms": ts_ms,
             "source": "lower",
         }
-    ts_ms = _first_timestamp_for_label(records["largest"], largest["raw_label"], probability_key=probability_key)
+    ts_ms = _best_timestamp_for_label(records["largest"], largest["raw_label"], probability_key=probability_key)
     return {
         "label": largest["label"],
         "raw_label": largest["raw_label"],
@@ -622,15 +741,33 @@ def _majority_decision(
     }
 
 
-def _first_timestamp_for_label(
+def _best_timestamp_for_label(
     records: list[dict[str, Any]],
     raw_label: str,
     *,
     probability_key: str,
 ) -> int:
-    for record in records:
-        if record[probability_key]["label"] == raw_label:
-            return int(record["ts_ms"])
+    matching = [record for record in records if record[probability_key]["label"] == raw_label]
+    if matching:
+        selected = max(
+            matching,
+            key=lambda record: (
+                _record_detection_area(record),
+                float(record[probability_key].get(raw_label, 0.0)),
+                int(record["ts_ms"]),
+            ),
+        )
+        return int(selected["ts_ms"])
     if records:
         return int(records[0]["ts_ms"])
     return 0
+
+
+def _record_detection_area(record: dict[str, Any]) -> float:
+    detection = record.get("det")
+    if not isinstance(detection, dict):
+        return 0.0
+    try:
+        return float(detection.get("area") or 0.0)
+    except (TypeError, ValueError):
+        return 0.0

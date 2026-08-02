@@ -27,6 +27,7 @@ from pipeline.runtime.cabin_objects import filter_cabin_object_detections
 from pipeline.runtime.cabin_objects import normalize_cabin_label
 from pipeline.runtime.components import (
     BehaviorResult,
+    ClipSemanticActionVerifierModel,
     DetectorModel,
     DriverActionClassificationResult,
     DriverActionClassifierModel,
@@ -43,6 +44,7 @@ from pipeline.runtime.components import (
     OCRResult,
     PoseEstimatorModel,
     PosePerson,
+    RoiObjectDetectorModel,
     SixDRepNetFaceOrientationModel,
     VehicleBodyTypeClassifier,
     VehicleBodyTypeResult,
@@ -91,6 +93,7 @@ DEFAULT_AGGREGATE_RISK_SOURCES = (
     "water_drinking",
     "driver_yawning",
     "helmet:absent",
+    "slalom_motion",
     "dangerous_driving",
 )
 DRINKING_OBJECT_LABELS = {"cabin:bottle", "cabin:cup", "cabin:can"}
@@ -208,6 +211,8 @@ class RuntimeModelBundle:
     face_orientation_model: Any
     fatigue_model: Any
     driver_action_classifier: Any
+    semantic_action_verifier: Any
+    cabin_coco_detector: Any
     ocr_model: Any
     pose_estimator: Any = None
     pose_cig_detector: Any = None
@@ -307,7 +312,11 @@ def _source_signature(input_path: Path) -> str:
 
 
 def _resolve_runtime_path(project_root: Path, value: Any) -> Path:
-    path = Path(str(value))
+    raw_value = str(value)
+    clip_prefix = "{CLIP_CACHE}/"
+    if raw_value.startswith(clip_prefix):
+        return Path.home() / ".cache" / "clip" / raw_value[len(clip_prefix):]
+    path = Path(raw_value)
     if not path.is_absolute():
         path = project_root / path
     return path
@@ -342,9 +351,11 @@ def _build_runtime_model_bundle(config: dict[str, Any], project_root: Path, sign
     face_orientation_config = config["face_orientation"]
     fatigue_config = config["fatigue"]
     driver_action_config = config.get("driver_action_classifier") or {}
+    semantic_action_config = config.get("semantic_action_verifier") or {}
     phone_config = config["phone_detector"]
     smoking_config = config["smoking_detector"]
     cabin_object_config = config["cabin_object_detector"]
+    cabin_coco_config = config.get("cabin_coco_detector") or {}
     weather_config = config.get("weather_classifier") or {}
     ocr_config = config["ocr_consensus"]
 
@@ -363,6 +374,12 @@ def _build_runtime_model_bundle(config: dict[str, Any], project_root: Path, sign
     resolved_body_type_labels_path = (
         _resolve_runtime_path(project_root, body_type_labels_path)
         if body_type_labels_path
+        else None
+    )
+    vehicle_type_checkpoint_dir = vehicle_type_config.get("checkpoint_dir")
+    resolved_vehicle_type_checkpoint_dir = (
+        _resolve_runtime_path(project_root, vehicle_type_checkpoint_dir)
+        if vehicle_type_checkpoint_dir
         else None
     )
 
@@ -385,6 +402,7 @@ def _build_runtime_model_bundle(config: dict[str, Any], project_root: Path, sign
                 if str(name).strip()
             },
             min_confidence=float(vehicle_type_config.get("min_confidence", 0.05)),
+            checkpoint_dir=resolved_vehicle_type_checkpoint_dir,
             body_type_labels_path=resolved_body_type_labels_path,
             coarse_truck_fallback_max_confidence=float(
                 vehicle_type_config.get("coarse_truck_fallback_max_confidence", 0.0)
@@ -440,6 +458,8 @@ def _build_runtime_model_bundle(config: dict[str, Any], project_root: Path, sign
             min_tracking_confidence=float(fatigue_config["min_tracking_confidence"]),
         ),
         driver_action_classifier=_build_driver_action_classifier(driver_action_config, project_root),
+        semantic_action_verifier=_build_semantic_action_verifier(semantic_action_config, project_root),
+        cabin_coco_detector=_build_cabin_coco_detector(cabin_coco_config, project_root),
         ocr_model=PaddleOCROnnxModel(
             allowlist=str(ocr_config["allowlist"]),
             min_text_length=int(ocr_config["min_text_length"]),
@@ -565,6 +585,40 @@ def _build_driver_action_classifier(action_config: dict[str, Any], project_root:
     )
 
 
+def _build_semantic_action_verifier(action_config: dict[str, Any], project_root: Path) -> Any:
+    if not action_config.get("enabled", False):
+        return None
+    model_path = _resolve_runtime_path(project_root, action_config["model_path"])
+    return ClipSemanticActionVerifierModel(
+        model_path=model_path,
+        prompts={
+            str(label): [str(prompt) for prompt in prompts]
+            for label, prompts in dict(action_config.get("prompts", {})).items()
+        },
+        score_thresholds={
+            str(label): float(value)
+            for label, value in dict(action_config.get("score_thresholds", {})).items()
+        },
+        min_margin=float(action_config.get("min_margin", 0.10)),
+    )
+
+
+def _build_cabin_coco_detector(detector_config: dict[str, Any], project_root: Path) -> Any:
+    if not detector_config.get("enabled", False):
+        return None
+    model_path = _resolve_runtime_path(project_root, detector_config["model_path"])
+    return RoiObjectDetectorModel(
+        model_path=model_path,
+        score_threshold=float(detector_config.get("score_threshold", 0.10)),
+        class_names={
+            str(name).strip().lower()
+            for name in detector_config.get("class_names", ["laptop"])
+            if str(name).strip()
+        },
+        image_size=int(detector_config.get("image_size", 960)),
+    )
+
+
 class OfflinePipeline:
     def __init__(
         self,
@@ -583,6 +637,8 @@ class OfflinePipeline:
         face_orientation_model=None,  # noqa: ANN001
         fatigue_model=None,  # noqa: ANN001
         driver_action_classifier=None,  # noqa: ANN001
+        semantic_action_verifier=None,  # noqa: ANN001
+        cabin_coco_detector=None,  # noqa: ANN001
         pose_estimator=None,  # noqa: ANN001
         pose_phone_settings: dict[str, Any] | None = None,
         pose_cig_detector=None,  # noqa: ANN001
@@ -696,6 +752,7 @@ class OfflinePipeline:
         fatigue_timestamp_offset_ms: int = 0,
         fatigue_yawning_mouth_open_threshold: float = 0.30,
         drinking_object_score_threshold: float = 0.08,
+        drinking_candidate_score_threshold: float = 0.015,
         trajectory_history_frames: int = 24,
         speed_window_frames: int = 6,
         contact_point_window_frames: int = 3,
@@ -712,6 +769,7 @@ class OfflinePipeline:
         side_profile_metric_config: dict[str, Any] | None = None,
         dangerous_driving_speed_threshold_kmh: float = 12.0,
         dangerous_min_duration_s: float = 0.7,
+        object_behavior_dangerous_suppression_s: float = 2.0,
         aggregate_risk_label: str | None = "safety_risk",
         aggregate_risk_sources: list[str] | tuple[str, ...] | set[str] | None = None,
         weaving_config: dict[str, Any] | None = None,
@@ -738,6 +796,8 @@ class OfflinePipeline:
         self.face_orientation_model = face_orientation_model
         self.fatigue_model = fatigue_model
         self.driver_action_classifier = driver_action_classifier
+        self.semantic_action_verifier = semantic_action_verifier
+        self.cabin_coco_detector = cabin_coco_detector
         self.pose_estimator = pose_estimator
         self.pose_cig_detector = pose_cig_detector
         self.helmet_detector = helmet_detector
@@ -888,6 +948,7 @@ class OfflinePipeline:
         self.fatigue_timestamp_offset_ms = fatigue_timestamp_offset_ms
         self.fatigue_yawning_mouth_open_threshold = max(0.0, float(fatigue_yawning_mouth_open_threshold))
         self.drinking_object_score_threshold = max(0.0, float(drinking_object_score_threshold))
+        self.drinking_candidate_score_threshold = max(0.0, float(drinking_candidate_score_threshold))
         self.trajectory_history_frames = max(2, int(trajectory_history_frames))
         self.speed_window_frames = max(1, int(speed_window_frames))
         self.contact_point_window_frames = max(1, int(contact_point_window_frames))
@@ -961,6 +1022,10 @@ class OfflinePipeline:
         # condition (plate-metric speed + weaving) has to hold continuously for this
         # long before it is confirmed.
         self.dangerous_sustain_ms = float(dangerous_min_duration_s) * 1000.0
+        self.object_behavior_dangerous_suppression_ms = max(
+            0.0,
+            float(object_behavior_dangerous_suppression_s) * 1000.0,
+        )
         self.motion_weaving_state = MotionWeavingState(MotionWeavingConfig.from_runtime_config(weaving_config))
         # Per-track recent vehicle bbox widths, used to detect frame-exit clipping
         # (an abrupt width collapse) so the trajectory is not corrupted by the
@@ -1055,16 +1120,17 @@ class OfflinePipeline:
         self.pose_debug_metrics: list[dict] = []
         self.smoking_history: dict[str, deque[bool]] = {}
         self.smoking_pose_history: dict[str, deque[bool]] = {}
-        # Tracks that have shown a confirmed phone/cigarette behavior at any
-        # point: once latched, dangerous_driving is suppressed for the track so
-        # an object-distraction video is not also reported as dangerous on the
-        # frames where the object briefly drops out.
-        self._object_behavior_tracks: set[str] = set()
+        # Phone/smoking can temporarily mask the object detector while the same
+        # action continues. Suppression is therefore time-bounded; it must not
+        # erase an independent motion violation later in the same vehicle track.
+        self._object_behavior_suppress_until_ms: dict[str, float] = {}
         # First timestamp (ms) at which the dangerous_driving condition started
         # holding continuously for a track; used for the duration filter above.
         self._dangerous_since: dict[str, float] = {}
+        self._slalom_since: dict[str, float] = {}
         self._attention_since: dict[str, float] = {}
         self._looking_back_since: dict[str, float] = {}
+        self._looking_back_yaw_history: dict[str, deque[tuple[float, float]]] = {}
         self.cabin_label_streaks: dict[tuple[str, str], int] = {}
         self.helmet_history: dict[str, deque[str]] = {}
         self.helmet_cache: dict[str, list[ObjectDetectionResult]] = {}
@@ -1655,8 +1721,9 @@ class OfflinePipeline:
         phone_pose_history = self.phone_pose_history.get(track_id)
         if phone_pose_history is not None:
             phone_pose_history.clear()
-        self._object_behavior_tracks.discard(track_id)
+        self._object_behavior_suppress_until_ms.pop(track_id, None)
         self._dangerous_since.pop(track_id, None)
+        self._slalom_since.pop(track_id, None)
         self.motion_weaving_state.clear(track_id)
         self._kin_width_history.pop(track_id, None)
         self._side_profile_history.pop(track_id, None)
@@ -1794,6 +1861,11 @@ class OfflinePipeline:
         track_id: str,
         sample_count: int,
     ) -> bool:
+        # OCR lock may reuse text, but metric speed needs a plate position
+        # measured on the current frame. Keep geometry sampling independent
+        # from the less frequent OCR schedule whenever plate speed is active.
+        if self.plate_metric_estimator is not None and self.plate_metric_accept_speed:
+            return True
         state = self._plate_state(track_id)
         if state.last_plate_bbox is None:
             return True
@@ -2167,7 +2239,16 @@ class OfflinePipeline:
     ) -> tuple[list[ObjectDetectionResult], list[SupportingObjectRecord]]:
         if vehicle_bbox is None:
             return [], []
-        raw_boxes = self.cabin_object_detector.predict_roi(frame, vehicle_bbox)
+        raw_boxes = (
+            self.cabin_object_detector.predict_roi(frame, vehicle_bbox)
+            if self.cabin_object_detector is not None
+            else []
+        )
+        if self.cabin_coco_detector is not None:
+            try:
+                raw_boxes.extend(self.cabin_coco_detector.predict_roi(frame, vehicle_bbox))
+            except Exception:  # noqa: BLE001 - auxiliary object detection must fail closed
+                pass
         exclusion_regions = build_cabin_exclusion_regions(
             face_anchor_bbox=face_anchor_bbox,
             driver_roi_bbox=driver_roi_bbox,
@@ -2232,6 +2313,24 @@ class OfflinePipeline:
             expires_at_ms=expires_at_ms,
             source_vehicle_area=float(vehicle_bbox.area),
         )
+
+    def _clear_absent_cabin_streaks(
+        self,
+        track_id: str,
+        seen_label_keys: set[tuple[str, str]],
+    ) -> None:
+        present_labels = {
+            label
+            for seen_track_id, label in seen_label_keys
+            if seen_track_id == track_id
+        }
+        stale_keys = [
+            key
+            for key in self.cabin_label_streaks
+            if key[0] == track_id and key[1] not in present_labels
+        ]
+        for stale_key in stale_keys:
+            self.cabin_label_streaks.pop(stale_key, None)
 
     def _project_cabin_cache(
         self,
@@ -2371,6 +2470,52 @@ class OfflinePipeline:
         except Exception:  # noqa: BLE001 - support classifier must not crash core inference
             return None
 
+    def _predict_semantic_action(
+        self,
+        frame: np.ndarray,
+        roi_bbox: BoundingBox | None,
+    ) -> DriverActionClassificationResult | None:
+        if self.semantic_action_verifier is None or roi_bbox is None:
+            return None
+        try:
+            return self.semantic_action_verifier.predict_roi(frame, roi_bbox)
+        except Exception:  # noqa: BLE001 - an auxiliary verifier must not stop inference
+            return None
+
+    @staticmethod
+    def _confirmed_drinking_action(
+        drinking_object: tuple[str, float] | None,
+        semantic_action: DriverActionClassificationResult | None,
+    ) -> DriverActionClassificationResult | None:
+        if drinking_object is None or semantic_action is None:
+            return None
+        if semantic_action.label != "water_drinking":
+            return None
+        _object_label, object_confidence = drinking_object
+        scores = dict(semantic_action.scores)
+        scores["drinking_object"] = float(object_confidence)
+        return DriverActionClassificationResult(
+            label="water_drinking",
+            confidence=float(semantic_action.confidence),
+            scores=scores,
+        )
+
+    def _semantic_action_confirmed(
+        self,
+        semantic_action: DriverActionClassificationResult | None,
+        expected_label: str,
+    ) -> bool:
+        """Require semantic agreement when the verifier is configured.
+
+        Object and pose models remain the candidate generators. This final
+        agreement gate prevents visually similar hand-to-face actions from
+        being promoted to the wrong official action label.
+        """
+
+        if self.semantic_action_verifier is None:
+            return True
+        return semantic_action is not None and semantic_action.label == expected_label
+
     @staticmethod
     def _labels_from_action_history(
         history: deque[tuple[str, float]],
@@ -2454,26 +2599,48 @@ class OfflinePipeline:
         vehicle_bbox: BoundingBox | None = None,
         frame_shape: tuple[int, int, int] | tuple[int, int] | None = None,
     ) -> tuple[str, float] | None:
-        if face_orientation_label != "sag" or face_orientation_result is None:
-            self._looking_back_since.pop(track_id, None)
+        if face_orientation_label not in {"sag", "sol"} or face_orientation_result is None:
             return None
-        yaw = float(face_orientation_result.yaw)
-        if yaw < self.looking_back_min_yaw_deg:
-            self._looking_back_since.pop(track_id, None)
-            return None
+        yaw = abs(float(face_orientation_result.yaw))
         if frame_shape is not None and not self._attention_vehicle_scale_ok(vehicle_bbox, frame_shape):
-            self._looking_back_since.pop(track_id, None)
             return None
-        started = self._looking_back_since.setdefault(track_id, float(timestamp_ms))
-        if (float(timestamp_ms) - started) < self.looking_back_sustain_ms:
+
+        timestamp = float(timestamp_ms)
+        signed_yaw = float(face_orientation_result.yaw)
+        history = self._looking_back_yaw_history.setdefault(track_id, deque())
+        maximum_gap_ms = max(600.0, self.looking_back_sustain_ms + 500.0)
+        if history and timestamp - history[-1][0] > maximum_gap_ms:
+            history.clear()
+        history.append((timestamp, signed_yaw))
+        window_ms = max(600.0, self.looking_back_sustain_ms + 500.0)
+        while history and timestamp - history[0][0] > window_ms:
+            history.popleft()
+
+        if yaw < self.looking_back_min_yaw_deg:
             return None
-        confidence = round(min(1.0, max(0.50, abs(yaw) / 90.0)), 4)
+        if self.looking_back_sustain_ms > 0.0:
+            if len(history) < 2 or history[-1][0] - history[0][0] < self.looking_back_sustain_ms:
+                return None
+            current_sign = 1.0 if signed_yaw >= 0.0 else -1.0
+            same_direction = [
+                abs(value)
+                for _sample_ts, value in history
+                if (1.0 if value >= 0.0 else -1.0) == current_sign
+            ]
+            if len(same_direction) / len(history) < 0.75:
+                return None
+            yaw = float(statistics.median(same_direction))
+            if yaw < self.looking_back_min_yaw_deg:
+                return None
+        confidence = round(min(1.0, max(0.50, yaw / 90.0)), 4)
         return "looking_back", confidence
 
     def _drinking_object_near_face(
         self,
         detections: list[ObjectDetectionResult],
         face_bbox: BoundingBox | None,
+        *,
+        min_confidence: float | None = None,
     ) -> tuple[str, float] | None:
         if face_bbox is None:
             return None
@@ -2491,7 +2658,12 @@ class OfflinePipeline:
             if label not in DRINKING_OBJECT_LABELS:
                 continue
             confidence = float(detection.confidence)
-            if confidence < self._drinking_object_min_confidence(detection.label, label):
+            required_confidence = (
+                self._drinking_object_min_confidence(detection.label, label)
+                if min_confidence is None
+                else float(min_confidence)
+            )
+            if confidence < required_confidence:
                 continue
             center_x = (detection.bbox.x_min + detection.bbox.x_max) / 2.0
             center_y = (detection.bbox.y_min + detection.bbox.y_max) / 2.0
@@ -3415,12 +3587,20 @@ class OfflinePipeline:
         helmet_confidence: float | None = None,
         weather_label: str | None = None,
         weather_confidence: float | None = None,
+        driver_action_labels: list[str] | None = None,
     ) -> list[str]:
         tags = [f"behavior:{behavior_label}"]
         tags.extend(driver_anchor_tags)
         if face_orientation_label is not None:
             tags.append(f"face_dir:{face_orientation_label}")
-        if attention_off_center and behavior_label != "phone_call" and not direct_phone:
+        action_labels = set(driver_action_labels or [])
+        if (
+            attention_off_center
+            and behavior_label != "phone_call"
+            and not direct_phone
+            and "looking_back" not in action_labels
+            and "water_drinking" not in action_labels
+        ):
             tags.append("driver_attention_off_center")
         if fatigue_metrics is not None and fatigue_metrics.face_present:
             tags.append(f"fatigue:{fatigue_metrics.severity}")
@@ -3445,10 +3625,12 @@ class OfflinePipeline:
             and kinematic_metrics.speed_kmh is not None
             and float(kinematic_metrics.speed_kmh) >= self.dangerous_driving_speed_threshold_kmh
         )
-        if weaving_speed_risk:
+        if weaving_active:
             tags.append("trajectory:weaving")
             for signal in weaving_result.signals:
                 tags.append(f"trajectory:weaving:{signal}")
+        if weaving_speed_risk:
+            tags.append("trajectory:weaving_speed_risk")
         if direct_phone:
             tags.append("direct_cell_phone")
         if direct_cigarette:
@@ -3531,13 +3713,44 @@ class OfflinePipeline:
         return deduped
 
     def _apply_dangerous_duration_filter(self, track_id: str, labels: list[str], timestamp_ms: int) -> list[str]:
-        if "dangerous_driving" not in labels:
-            self._dangerous_since.pop(track_id, None)
-            return self._with_aggregate_risk_label(labels)
-        started = self._dangerous_since.setdefault(track_id, float(timestamp_ms))
-        if (float(timestamp_ms) - started) >= self.dangerous_sustain_ms:
-            return self._with_aggregate_risk_label(labels)
-        return self._with_aggregate_risk_label([label for label in labels if label != "dangerous_driving"])
+        filtered = list(labels)
+        for label, state in (
+            ("dangerous_driving", self._dangerous_since),
+            ("slalom_motion", self._slalom_since),
+        ):
+            if label not in labels:
+                state.pop(track_id, None)
+                continue
+            started = state.setdefault(track_id, float(timestamp_ms))
+            if (float(timestamp_ms) - started) < self.dangerous_sustain_ms:
+                filtered = [item for item in filtered if item != label]
+        return self._with_aggregate_risk_label(filtered)
+
+    def _mark_recent_object_behavior(self, track_id: str, timestamp_ms: int) -> None:
+        suppress_until = float(timestamp_ms) + self.object_behavior_dangerous_suppression_ms
+        self._object_behavior_suppress_until_ms[track_id] = max(
+            suppress_until,
+            self._object_behavior_suppress_until_ms.get(track_id, suppress_until),
+        )
+
+    def _apply_recent_object_behavior_suppression(
+        self,
+        track_id: str,
+        labels: list[str],
+        timestamp_ms: int,
+    ) -> list[str]:
+        suppress_until = self._object_behavior_suppress_until_ms.get(track_id)
+        if suppress_until is None:
+            return labels
+        if float(timestamp_ms) > suppress_until:
+            self._object_behavior_suppress_until_ms.pop(track_id, None)
+            return labels
+        suppressed_labels = {"dangerous_driving", "slalom_motion"}
+        if not suppressed_labels.intersection(labels):
+            return labels
+        return self._with_aggregate_risk_label(
+            [label for label in labels if label not in suppressed_labels]
+        )
 
     def _build_derived_labels(
         self,
@@ -3579,7 +3792,15 @@ class OfflinePipeline:
         if cabin_distraction_present:
             labels.append("cabin_distraction_present")
             labels.extend(cabin_labels)
-        if attention_off_center and behavior_label != "phone_call":
+        action_labels = set(driver_action_labels or [])
+        specific_looking_back = "looking_back" in action_labels
+        action_explains_head_pose = "water_drinking" in action_labels
+        if (
+            attention_off_center
+            and behavior_label != "phone_call"
+            and not specific_looking_back
+            and not action_explains_head_pose
+        ):
             labels.append("driver_attention_off_center")
         for action_label in driver_action_labels or []:
             if action_label not in labels:
@@ -3592,10 +3813,12 @@ class OfflinePipeline:
             labels.append(helmet_label)
         if weather_label is not None and weather_label.startswith("weather:"):
             labels.append(weather_label)
-        # dangerous_driving is the residual reckless-motion category. Cabin
-        # objects, face direction and fatigue remain support labels, but they do
-        # not promote a clip to dangerous_driving without a weaving/motion cue.
+        # The official slalom label is a sustained lateral-motion decision and
+        # remains available when metric speed is unobservable. The internal
+        # dangerous-driving risk is stricter and still requires valid speed.
         weaving_active = weaving_result is not None and weaving_result.active
+        if weaving_active and not direct_behavior_distraction:
+            labels.append("slalom_motion")
         if speed_risk and not direct_behavior_distraction and weaving_active:
             labels.append("dangerous_driving")
         if kinematic_metrics is not None and kinematic_metrics.speed_valid and kinematic_metrics.speed_kmh is not None:
@@ -4000,8 +4223,9 @@ class OfflinePipeline:
         cabin_cache_ttl_ms = int(round(self.cabin_cache_ttl_seconds * 1000.0))
         self.phone_history = {}
         self.smoking_history = {}
-        self._object_behavior_tracks = set()
+        self._object_behavior_suppress_until_ms = {}
         self._dangerous_since = {}
+        self._slalom_since = {}
         self._attention_since = {}
         self.motion_weaving_state.reset()
         self._kin_width_history = {}
@@ -4025,6 +4249,7 @@ class OfflinePipeline:
         self.face_orientation_history = {}
         self.face_orientation_cache = {}
         self._looking_back_since = {}
+        self._looking_back_yaw_history = {}
         self.fatigue_state = {}
         self.fatigue_cache = {}
         self.driver_action_history = {}
@@ -4151,12 +4376,10 @@ class OfflinePipeline:
                     _pose_hs = self._pose_head_scale(driver_pose.keypoints)
                     if _pose_hs is not None:
                         pose_draw_mouth_roi = self._pose_mouth_roi(driver_pose, _pose_hs, source_frame.shape)
-                # Any phone-call gesture frame (even before the label is
-                # confirmed) latches the track so a brief speed spike is not
-                # mislabeled dangerous_driving on a call clip; a true reckless
-                # clip (no call gesture) keeps its dangerous label.
+                # Keep a short grace period around a phone gesture. This avoids
+                # a momentary detector dropout without suppressing later motion.
                 if pose_phone_hit:
-                    self._object_behavior_tracks.add(track_id)
+                    self._mark_recent_object_behavior(track_id, frame_timestamp_ms)
                 run_face_orientation = anchor_valid and self._should_run_support_signal(
                     track_id=track_id,
                     sample_count=sample_count,
@@ -4219,6 +4442,7 @@ class OfflinePipeline:
                     promoted_interval=self.driver_action_interval_frames,
                     new_track_boost_frames=new_track_boost_frames,
                 )
+                semantic_action_result_pre = None
                 if run_driver_action:
                     driver_action_result = self._predict_driver_action(source_frame, driver_action_roi)
                     if driver_action_result is not None and driver_action_result.label != "water_drinking":
@@ -4232,17 +4456,29 @@ class OfflinePipeline:
                         drinking_boxes = self.cabin_object_detector.predict_roi(
                             source_frame,
                             source_vehicle_bbox,
-                            score_threshold=self.drinking_object_score_threshold,
+                            score_threshold=self.drinking_candidate_score_threshold,
                         )
-                        drinking_object = self._drinking_object_near_face(drinking_boxes, source_face_anchor_bbox)
+                        drinking_object = self._drinking_object_near_face(
+                            drinking_boxes,
+                            source_face_anchor_bbox,
+                            min_confidence=self.drinking_candidate_score_threshold,
+                        )
                     if drinking_object is not None:
-                        drinking_label, drinking_confidence = drinking_object
-                        if driver_action_result is None or drinking_confidence >= driver_action_result.confidence:
-                            driver_action_result = DriverActionClassificationResult(
-                                label=drinking_label,
-                                confidence=drinking_confidence,
-                                scores={drinking_label: drinking_confidence},
-                            )
+                        semantic_action_result_pre = self._predict_semantic_action(
+                            source_frame,
+                            source_driver_roi_bbox,
+                        )
+                    semantic_drinking = self._confirmed_drinking_action(
+                        drinking_object,
+                        semantic_action_result_pre,
+                    )
+                    if semantic_drinking is not None:
+                        driver_action_result = semantic_drinking
+                    elif self.semantic_action_verifier is not None or drinking_object is None:
+                        # A classifier-only drinking decision is too ambiguous;
+                        # require both independent bottle/cup evidence and the
+                        # configured semantic verifier when it is available.
+                        driver_action_result = None
                     driver_action_labels_pre = self._update_driver_action_evidence(
                         track_id,
                         driver_action_result,
@@ -4337,6 +4573,16 @@ class OfflinePipeline:
                     else None
                 )
                 phone_boxes_pre = self.phone_detector.predict_roi(source_frame, phone_search_roi) if phone_search_roi is not None else []
+                water_drinking_active_pre = (
+                    semantic_action_result_pre is not None
+                    and semantic_action_result_pre.label == "water_drinking"
+                ) or any(label == "water_drinking" for label, _confidence in driver_action_labels_pre)
+                if water_drinking_active_pre:
+                    # Bottles are a known visual confounder for the generic
+                    # COCO phone class. Candidate-gated semantic water evidence
+                    # takes precedence over the object-only phone path; the
+                    # independent hand-to-ear pose path remains available.
+                    phone_boxes_pre = []
                 smoking_search_roi, smoking_roi_tags = self._smoking_search_roi(
                     track_id=track_id,
                     face_bbox=source_face_anchor_bbox,
@@ -4356,7 +4602,6 @@ class OfflinePipeline:
                 # misses. OR it into the smoking decision.
                 if strong_smoking_pose:
                     strong_smoking_pre = True
-                smoking_boxes_effective_pre = smoking_boxes_pre if strong_smoking_pre else []
                 cabin_boxes_pre: list[ObjectDetectionResult] = []
                 cabin_supporting_pre: list[SupportingObjectRecord] = []
                 if anchor_valid:
@@ -4370,6 +4615,32 @@ class OfflinePipeline:
                 if strong_phone_pose:
                     strong_phone = True
                     phone_conf_pre = max(phone_conf_pre, self.phone_confidence_threshold)
+                semantic_candidate_active = (
+                    strong_phone
+                    or strong_smoking_pre
+                    or bool(phone_boxes_pre)
+                    or bool(smoking_boxes_pre)
+                    or strong_phone_pose
+                    or strong_smoking_pose
+                )
+                if (
+                    self.semantic_action_verifier is not None
+                    and semantic_action_result_pre is None
+                    and semantic_candidate_active
+                ):
+                    semantic_action_result_pre = self._predict_semantic_action(
+                        source_frame,
+                        source_driver_roi_bbox,
+                    )
+                if not self._semantic_action_confirmed(semantic_action_result_pre, "phone_call"):
+                    strong_phone = False
+                    phone_supporting_pre = []
+                    phone_conf_pre = 0.0
+                if not self._semantic_action_confirmed(semantic_action_result_pre, "smoking"):
+                    strong_smoking_pre = False
+                    smoking_supporting_pre = []
+                    smoking_conf_pre = 0.0
+                smoking_boxes_effective_pre = smoking_boxes_pre if strong_smoking_pre else []
                 plate_state = self._plate_state(track_id)
                 should_run_plate = source_vehicle_bbox is not None and self._should_run_plate_detector(
                     track_id=track_id,
@@ -4493,14 +4764,9 @@ class OfflinePipeline:
                         cigarette_boxes=smoking_boxes_effective_pre,
                         seen_label_keys=seen_cabin_label_keys,
                     )
-                    current_cabin_labels = {box.label for box in cabin_boxes_pre}
-                    stale_track_cabin_keys = [
-                        key
-                        for key in list(self.cabin_label_streaks)
-                        if key[0] == track_id and key[1] not in current_cabin_labels
-                    ]
-                    for stale_key in stale_track_cabin_keys:
-                        self.cabin_label_streaks.pop(stale_key, None)
+                    # Pending streaks are based on raw filtered presence, not
+                    # only labels that have already crossed the stability gate.
+                    self._clear_absent_cabin_streaks(track_id, seen_cabin_label_keys)
                     if cabin_boxes_pre:
                         self.cabin_cache[track_id] = self._make_cabin_cache(
                             cabin_boxes_pre,
@@ -4586,6 +4852,8 @@ class OfflinePipeline:
                         "helmet_supporting_pre": helmet_supporting_pre,
                         "helmet_conf_pre": helmet_conf_pre,
                         "driver_action_labels_pre": driver_action_labels_pre,
+                        "water_drinking_active_pre": water_drinking_active_pre,
+                        "semantic_action_result_pre": semantic_action_result_pre,
                         "driver_yawn_label_pre": driver_yawn_label_pre,
                         "smoking_search_roi": smoking_search_roi,
                         "source_vehicle_bbox": source_vehicle_bbox,
@@ -4667,7 +4935,7 @@ class OfflinePipeline:
                     qod_requested_at_ms = frame_timestamp_ms
                     high_frame = source_frame
                     high_vehicle_bbox = source_vehicle_bbox
-                    high_driver_roi_bbox = driver_roi_bbox
+                    high_driver_roi_bbox = source_driver_roi_bbox
                     if high_vehicle_bbox is not None and str(decision.reason) in PLATE_QOD_REASONS:
                         plate_detection_post = self.plate_detector.predict_vehicle(high_frame, high_vehicle_bbox)
                         high_plate_bbox = plate_detection_post.bbox if plate_detection_post is not None else None
@@ -4682,12 +4950,13 @@ class OfflinePipeline:
                     if high_driver_roi_bbox is not None:
                         high_phone_search_roi = self._phone_search_roi(high_driver_roi_bbox, high_vehicle_bbox, high_frame.shape)
                         phone_boxes_high = self.phone_detector.predict_roi(high_frame, high_phone_search_roi) if high_phone_search_roi is not None else []
+                        if bool(analysis["water_drinking_active_pre"]):
+                            phone_boxes_high = []
                         phone_boxes_post = list(phone_boxes_high)
                         strong_phone, phone_supporting_post, phone_conf_post = self._update_phone_evidence(track.track_id, phone_boxes_post)
                         if analysis["strong_phone_pose"]:
                             strong_phone = True
                             phone_conf_post = max(phone_conf_post, self.phone_confidence_threshold)
-                        high_face_anchor_bbox = face_anchor_bbox
                         smoking_boxes_high = self.smoking_detector.predict_roi(
                             high_frame,
                             analysis["smoking_search_roi"],
@@ -4697,10 +4966,29 @@ class OfflinePipeline:
                             SupportingObjectRecord(label=box.label, confidence=box.confidence, bbox=box.bbox)
                             for box in smoking_boxes_post
                         ]
+                        semantic_action_result_post = analysis["semantic_action_result_pre"]
+                        if self.semantic_action_verifier is not None and (
+                            strong_phone
+                            or bool(smoking_boxes_post)
+                            or bool(analysis["strong_smoking_pose"])
+                        ):
+                            semantic_action_result_post = self._predict_semantic_action(
+                                high_frame,
+                                high_driver_roi_bbox,
+                            )
+                        if not self._semantic_action_confirmed(semantic_action_result_post, "phone_call"):
+                            strong_phone = False
+                            phone_supporting_post = []
+                            phone_conf_post = 0.0
+                        smoking_detected_post = bool(smoking_boxes_post) or bool(analysis["strong_smoking_pose"])
+                        if not self._semantic_action_confirmed(semantic_action_result_post, "smoking"):
+                            smoking_detected_post = False
+                            smoking_boxes_post = []
+                            smoking_supporting_post = []
                         behavior_post = self._final_behavior(
                             strong_phone=strong_phone,
                             phone_conf=phone_conf_post,
-                            smoking_detected=bool(smoking_boxes_post) or bool(analysis["strong_smoking_pose"]),
+                            smoking_detected=smoking_detected_post,
                             smoking_conf=max((box.confidence for box in smoking_boxes_post), default=0.0),
                         )
 
@@ -4721,6 +5009,8 @@ class OfflinePipeline:
                     vehicle_bbox=source_vehicle_bbox,
                     frame_shape=source_frame.shape,
                 )
+                if any(label == "water_drinking" for label, _confidence in driver_action_pairs):
+                    looking_back_pair = None
                 if looking_back_pair is not None and not any(
                     label == looking_back_pair[0] for label, _confidence in driver_action_pairs
                 ):
@@ -4767,7 +5057,15 @@ class OfflinePipeline:
                     helmet_confidence=helmet_conf_post,
                     weather_label=weather_label,
                     weather_confidence=weather_confidence,
+                    driver_action_labels=driver_action_labels,
                 )
+                if face_orientation_result is not None:
+                    explanation_tags.extend(
+                        [
+                            f"face_yaw_deg:{float(face_orientation_result.yaw):.1f}",
+                            f"face_pitch_deg:{float(face_orientation_result.pitch):.1f}",
+                        ]
+                    )
                 derived_labels = self._build_derived_labels(
                     behavior_label=behavior_post.label,
                     face_orientation_label=face_orientation_label,
@@ -4787,16 +5085,13 @@ class OfflinePipeline:
                     driver_action_labels=driver_action_labels,
                     driver_yawn_label=driver_yawn_label,
                 )
-                # Latch the track once a phone/cigarette behavior is confirmed,
-                # then keep dangerous_driving suppressed for it: an object-
-                # distraction clip should not also read as dangerous on the
-                # frames where the object momentarily drops out.
                 if behavior_post.label in {"phone_call", "smoking"}:
-                    self._object_behavior_tracks.add(track.track_id)
-                if track.track_id in self._object_behavior_tracks and "dangerous_driving" in derived_labels:
-                    derived_labels = self._with_aggregate_risk_label(
-                        [label for label in derived_labels if label != "dangerous_driving"]
-                    )
+                    self._mark_recent_object_behavior(track.track_id, frame_timestamp_ms)
+                derived_labels = self._apply_recent_object_behavior_suppression(
+                    track.track_id,
+                    derived_labels,
+                    frame_timestamp_ms,
+                )
                 derived_labels = self._apply_dangerous_duration_filter(
                     track.track_id,
                     derived_labels,
@@ -5007,24 +5302,6 @@ class OfflinePipeline:
                 )
         capture.release()
         self._poll_async_scene_calibration()
-        # Offline track-level cleanup: a clip with a confirmed phone/cigarette
-        # behaviour is classified by that object (the labelling taxonomy treats
-        # it as the primary violation). Drop the secondary dangerous_driving tag
-        # from such tracks so a brief early speed spike, before the object is
-        # confirmed, does not leave a stray dangerous label. Tracks with no
-        # confirmed object behaviour keep dangerous_driving.
-        object_tracks = {event.track_id for event in events if event.behavior_label in ("phone_call", "smoking")}
-        if object_tracks:
-            for event in events:
-                if event.track_id in object_tracks and "dangerous_driving" in event.derived_labels:
-                    event.derived_labels = self._with_aggregate_risk_label(
-                        [label for label in event.derived_labels if label != "dangerous_driving"]
-                    )
-            for evidence in evidence_records:
-                if evidence.track_id in object_tracks and "dangerous_driving" in evidence.derived_labels:
-                    evidence.derived_labels = self._with_aggregate_risk_label(
-                        [label for label in evidence.derived_labels if label != "dangerous_driving"]
-                    )
         return events, evidence_records
 
 
@@ -5071,6 +5348,7 @@ def run_offline_pipeline(
     face_orientation_config = config["face_orientation"]
     fatigue_config = config["fatigue"]
     driver_action_config = config.get("driver_action_classifier") or {}
+    semantic_action_config = config.get("semantic_action_verifier") or {}
     scene_geometry_config = config["scene_geometry"]
     kinematics_config = config["kinematics"]
     road_plane_speed_config = kinematics_config.get("road_plane_track", {})
@@ -5102,6 +5380,8 @@ def run_offline_pipeline(
         face_orientation_model=bundle.face_orientation_model,
         fatigue_model=bundle.fatigue_model,
         driver_action_classifier=bundle.driver_action_classifier,
+        semantic_action_verifier=bundle.semantic_action_verifier,
+        cabin_coco_detector=bundle.cabin_coco_detector,
         pose_estimator=bundle.pose_estimator,
         pose_phone_settings=(config.get("pose_estimator") or {}).get("phone_call"),
         pose_cig_detector=bundle.pose_cig_detector,
@@ -5242,6 +5522,9 @@ def run_offline_pipeline(
         fatigue_timestamp_offset_ms=int(time.monotonic() * 1000.0),
         fatigue_yawning_mouth_open_threshold=float(fatigue_config.get("yawning_mouth_open_threshold", 0.30)),
         drinking_object_score_threshold=float(cabin_object_config.get("drinking_object_score_threshold", 0.08)),
+        drinking_candidate_score_threshold=float(
+            semantic_action_config.get("drinking_candidate_score_threshold", 0.015)
+        ),
         trajectory_history_frames=int(kinematics_config["trajectory_history_frames"]),
         speed_window_frames=int(kinematics_config["speed_window_frames"]),
         contact_point_window_frames=int(kinematics_config.get("contact_point_window_frames", 3)),
@@ -5273,6 +5556,12 @@ def run_offline_pipeline(
         ),
         dangerous_min_duration_s=float(
             config.get("derived_label_rules", {}).get("dangerous_driving_min_duration_s", 0.7)
+        ),
+        object_behavior_dangerous_suppression_s=float(
+            config.get("derived_label_rules", {}).get(
+                "object_behavior_dangerous_suppression_s",
+                2.0,
+            )
         ),
         aggregate_risk_label=config.get("derived_label_rules", {}).get("aggregate_risk_label", "safety_risk"),
         aggregate_risk_sources=config.get("derived_label_rules", {}).get("aggregate_risk_sources"),

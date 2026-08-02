@@ -38,6 +38,8 @@ REQUIRED_FILES = [
     "artifacts/models/fatigue/mediapipe/face_landmarker.task",
     "artifacts/models/driver_action_classifier/statefarm_mobilenetv3_small/best.pth",
     "artifacts/models/vehicle_color_classifier/yolov8n_cls_v1/best.pt",
+    "artifacts/models/vehicle_type_classifier/jordo23/vehicle_classifier.pth",
+    "artifacts/models/vehicle_type_classifier/jordo23/class_mapping.csv",
     "artifacts/models/ocr/paddle/ch_PP-OCRv5_server_det.onnx",
     "artifacts/models/ocr/paddle/ch_PP-OCRv5_rec_server_infer.onnx",
     "artifacts/models/ocr/paddle/ppocrv5_dict.txt",

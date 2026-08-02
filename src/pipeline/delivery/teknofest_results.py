@@ -11,6 +11,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from pipeline.delivery.track_hints import select_primary_vehicle_tracks
+
 VALID_VEHICLE_TYPES = {"sedan", "suv", "hatchback", "pickup", "minibus", "panelvan", "kamyon"}
 VALID_COLORS = {
     "beyaz",
@@ -87,6 +89,7 @@ DERIVED_LABELS = {
     "phone_call": ("sofor_eylemi", "telefonla_konusma"),
     "smoking": ("sofor_eylemi", "sigara_icme"),
     "dangerous_driving": ("sofor_eylemi", "slalom"),
+    "slalom_motion": ("sofor_eylemi", "slalom"),
     "driver_attention_off_center": ("sofor_eylemi", "etrafa_bakinma"),
     "driver_eye_fatigue_risk": ("sofor_eylemi", "esneme"),
     "driver_yawning": ("sofor_eylemi", "esneme"),
@@ -117,6 +120,7 @@ def build_teknofest_results(
     *,
     video_id: str | None = None,
     min_event_gap_s: float = 0.5,
+    event_episode_gap_s: float = 1.5,
 ) -> dict[str, Any]:
     """Build the official results.json payload from runtime event rows."""
 
@@ -124,7 +128,11 @@ def build_teknofest_results(
         raise ValueError("events must contain at least one runtime event")
 
     vehicle = _build_vehicle_summary(events)
-    detections = _build_detections(events, min_event_gap_s=min_event_gap_s)
+    detections = _build_detections(
+        events,
+        min_event_gap_s=min_event_gap_s,
+        event_episode_gap_s=event_episode_gap_s,
+    )
     result = {
         "video_id": video_id or _video_id(events),
         "arac_bilgisi": vehicle,
@@ -140,6 +148,7 @@ def export_teknofest_results(
     output_path: Path | str,
     video_id: str | None = None,
     min_event_gap_s: float = 0.5,
+    event_episode_gap_s: float = 1.5,
     extra_events: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Read a runtime output directory and write the official results.json file."""
@@ -156,6 +165,7 @@ def export_teknofest_results(
         events,
         video_id=video_id,
         min_event_gap_s=min_event_gap_s,
+        event_episode_gap_s=event_episode_gap_s,
     )
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -178,10 +188,23 @@ def _read_jsonl(path: Path) -> list[dict[str, Any]]:
 def _build_vehicle_summary(events: list[dict[str, Any]]) -> dict[str, Any]:
     row = _select_vehicle_row(events)
     track_id = str(row.get("track_id") or "")
-    track_rows = [event for event in events if str(event.get("track_id") or "") == track_id] or events
+    selected_track_rows = [event for event in events if str(event.get("track_id") or "") == track_id] or events
+    track_rows = _rows_for_same_vehicle(events, selected_track_rows)
+
+    semantic_type_rows = [
+        event
+        for event in events
+        if str(event.get("vehicle_type_model") or "").strip().casefold() == "clip-temporal-consensus"
+    ]
+    refined_type_rows = [
+        event
+        for event in track_rows
+        if str(event.get("vehicle_type_model") or "").strip().casefold() not in {"", "yolo-coco"}
+    ]
+    type_rows = semantic_type_rows or refined_type_rows or track_rows
 
     vehicle_type, vehicle_type_conf = _dominant_track_value(
-        track_rows,
+        type_rows,
         value_keys=("vehicle_type", "vehicle_type_label", "vehicle_label"),
         confidence_keys=("vehicle_type_conf",),
         normalizer=_normalize_vehicle_type,
@@ -209,6 +232,37 @@ def _build_vehicle_summary(events: list[dict[str, Any]]) -> dict[str, Any]:
         "renk": color,
         "confidence_score": confidence,
     }
+
+
+def _rows_for_same_vehicle(
+    events: list[dict[str, Any]],
+    selected_track_rows: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Merge scene-cut track fragments when the same validated plate links them."""
+
+    primary_tracks = select_primary_vehicle_tracks(events)
+    if primary_tracks:
+        primary_track_ids = {track.track_id for track in primary_tracks}
+        selected_track_id = str(selected_track_rows[0].get("track_id") or "")
+        if selected_track_id in primary_track_ids:
+            primary_rows = [
+                event for event in events if str(event.get("track_id") or "") in primary_track_ids
+            ]
+            if primary_rows:
+                return primary_rows
+
+    plate, _ = _dominant_plate(selected_track_rows)
+    if not plate:
+        return selected_track_rows
+
+    matching_track_ids = {
+        str(event.get("track_id") or "")
+        for event in events
+        if _normalize_plate(event.get("plate_text")) == plate
+    }
+    if not matching_track_ids:
+        return selected_track_rows
+    return [event for event in events if str(event.get("track_id") or "") in matching_track_ids]
 
 
 def _select_vehicle_row(events: list[dict[str, Any]]) -> dict[str, Any]:
@@ -309,7 +363,12 @@ def _bbox_touches_top_or_left_edge(value: Any) -> bool:
     return (x_min is not None and x_min <= 1.0) or (y_min is not None and y_min <= 1.0)
 
 
-def _build_detections(events: list[dict[str, Any]], *, min_event_gap_s: float) -> list[dict[str, Any]]:
+def _build_detections(
+    events: list[dict[str, Any]],
+    *,
+    min_event_gap_s: float,
+    event_episode_gap_s: float,
+) -> list[dict[str, Any]]:
     raw: list[dict[str, Any]] = []
     for event in sorted(events, key=lambda item: int(item.get("ts_ms") or 0)):
         seen_in_row: set[tuple[str, str]] = set()
@@ -328,7 +387,10 @@ def _build_detections(events: list[dict[str, Any]], *, min_event_gap_s: float) -
                 continue
             seen_in_row.add((category, label))
             raw.append(_detection(event, category, label, source_label=source_label))
-    return _collapse_detections(raw, min_event_gap_s=min_event_gap_s)
+    return _collapse_detections(
+        raw,
+        episode_gap_s=max(float(min_event_gap_s), float(event_episode_gap_s)),
+    )
 
 
 def _detection(
@@ -347,18 +409,45 @@ def _detection(
     }
 
 
-def _collapse_detections(rows: list[dict[str, Any]], *, min_event_gap_s: float) -> list[dict[str, Any]]:
-    collapsed: list[dict[str, Any]] = []
-    last_time_by_label: dict[tuple[str, str], float] = {}
+def _collapse_detections(rows: list[dict[str, Any]], *, episode_gap_s: float) -> list[dict[str, Any]]:
+    rows_by_label: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for row in rows:
         key = (str(row["kategori"]), str(row["etiket"]))
-        time_s = float(row["zaman_saniye"])
-        previous = last_time_by_label.get(key)
-        if previous is not None and time_s - previous < min_event_gap_s:
-            continue
-        last_time_by_label[key] = time_s
-        collapsed.append(row)
-    return collapsed
+        rows_by_label.setdefault(key, []).append(row)
+
+    collapsed: list[dict[str, Any]] = []
+    for label_rows in rows_by_label.values():
+        episode: list[dict[str, Any]] = []
+        for row in sorted(label_rows, key=lambda item: float(item["zaman_saniye"])):
+            time_s = float(row["zaman_saniye"])
+            if episode and time_s - float(episode[-1]["zaman_saniye"]) > episode_gap_s:
+                collapsed.append(_episode_representative(episode))
+                episode = []
+            episode.append(row)
+        if episode:
+            collapsed.append(_episode_representative(episode))
+
+    return sorted(
+        collapsed,
+        key=lambda item: (float(item["zaman_saniye"]), str(item["kategori"]), str(item["etiket"])),
+    )
+
+
+def _episode_representative(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    ordered = sorted(rows, key=lambda item: float(item["zaman_saniye"]))
+    if str(ordered[0]["kategori"]) == "nesneler":
+        return ordered[len(ordered) // 2]
+    if str(ordered[0]["kategori"]) == "sofor_eylemi":
+        onset = dict(ordered[0])
+        onset["confidence_score"] = max(float(item["confidence_score"]) for item in ordered)
+        return onset
+    return max(
+        ordered,
+        key=lambda item: (
+            float(item["confidence_score"]),
+            -float(item["zaman_saniye"]),
+        ),
+    )
 
 
 def _label_confidence(
@@ -550,12 +639,14 @@ def main() -> None:
     parser.add_argument("--output", required=True, type=Path, help="Path to write results.json")
     parser.add_argument("--video-id", default=None)
     parser.add_argument("--min-event-gap-s", default=0.5, type=float)
+    parser.add_argument("--event-episode-gap-s", default=1.5, type=float)
     args = parser.parse_args()
     export_teknofest_results(
         run_dir=args.run_dir,
         output_path=args.output,
         video_id=args.video_id,
         min_event_gap_s=args.min_event_gap_s,
+        event_episode_gap_s=args.event_episode_gap_s,
     )
 
 

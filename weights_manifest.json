@@ -68,6 +68,18 @@
       "sha256": "dc7efe703d1e1a987c2ad25857b8d637b2074cbc3aad60376468e3e838d3f663"
     },
     {
+      "dest": "artifacts/models/vehicle_type_classifier/jordo23/vehicle_classifier.pth",
+      "repo_path": "weights/artifacts/models/vehicle_type_classifier/jordo23/vehicle_classifier.pth",
+      "bytes": 135433107,
+      "sha256": "99e73cd7591a6c3ecad07b50515af50759fa95e5833fa7ddb066f716ab229b76"
+    },
+    {
+      "dest": "artifacts/models/vehicle_type_classifier/jordo23/class_mapping.csv",
+      "repo_path": "weights/artifacts/models/vehicle_type_classifier/jordo23/class_mapping.csv",
+      "bytes": 354057,
+      "sha256": "590ea5b36eba57bec388aacd03dfc5cc489b41bc85f24b89f5411e2ac59e6086"
+    },
+    {
       "dest": "artifacts/models/ocr/paddle/ch_PP-OCRv5_server_det.onnx",
       "repo_path": "weights/artifacts/models/ocr/paddle/ch_PP-OCRv5_server_det.onnx",
       "bytes": 88118768,

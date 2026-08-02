@@ -1,6 +1,6 @@
 # 5G ve Yapay Zeka ile Akıllı Yol Güvenliği
 
-Bu depo, tek bir trafik videosunu işleyerek araç bilgisini ve yarışma çıktı sözleşmesinde tanımlanan sürücü, nesne ve yolcu tespitlerini üreten çevrimdışı yapay zeka hattını içerir. Resmi çalıştırma yolu Docker içindeki `python main.py` komutudur.
+Bu depo, TEKNOFEST final senaryosu için mobil istemci, Open Gateway entegrasyon backend'i ve tek videolu yapay zeka çıkarım hattını içerir. Resmi yapay zeka çalıştırma yolu Docker içindeki `python main.py` komutudur.
 
 ## Kapsam
 
@@ -19,8 +19,10 @@ Sistem aşağıdaki çıktıları üretir:
 
 1. `weights_manifest.json` içindeki ağırlıklar Hugging Face deposundan alınır ve SHA-256 ile doğrulanır.
 2. `offline_runner` ana araç takibini, algılayıcıları, zamansal birleştirmeyi ve hareket analizini yürütür.
-3. Kemer ve yolcu seçicileri ana araç izini kullanarak ek olay kayıtları üretir.
+3. Araç özeti, kemer ve yolcu seçicileri ana araç izini kullanarak zamansal olay kayıtları üretir.
 4. `teknofest_results` tüm olayları resmi `results.json` sözleşmesine dönüştürür.
+5. FastAPI backend'i MP4 yüklemesini kabul eder, final Docker imajını GPU ile çalıştırır ve işlem durumunu sunar.
+6. Flutter uygulaması Number Verification, QoD, HLS kaydı, yükleme ve sonuç görüntüleme akışını yönetir.
 
 Modül sorumlulukları için [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), ağırlık envanteri için [docs/MODEL_REGISTRY.md](docs/MODEL_REGISTRY.md) dosyalarına bakınız.
 
@@ -28,8 +30,11 @@ Modül sorumlulukları için [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), ağı
 
 ```text
 main.py                         Resmi tek-video giriş noktası
-src/pipeline/delivery/          Model yerleşimi, kemer/yolcu seçicileri ve JSON dışa aktarımı
+src/pipeline/delivery/          Model yerleşimi, araç/kemer/yolcu seçicileri ve JSON dışa aktarımı
 src/pipeline/runtime/           Algılama, takip, hareket, hız ve davranış bileşenleri
+src/final_backend/              Open Gateway ve Docker çalıştırma API'si
+services/final_backend/         VM servisi, ortam şablonu ve kurulum betikleri
+apps/final_mobile/              Flutter tabanlı Android final uygulaması
 configs/runtime.yaml            Çalışma zamanı yapılandırması
 weights_manifest.json           Ağırlık kaynakları, boyutları ve SHA-256 değerleri
 scripts/manage-weights.py       Ağırlık indirme ve doğrulama aracı
@@ -39,18 +44,31 @@ docs/                           Mimari, çıktı şeması ve doğrulama doküman
 
 Ham video, yerel ağırlık, geçici çıktı ve kişisel yapılandırma dosyaları Git'e dahil edilmez.
 
+## Final Demo Akışı
+
+1. Mobil uygulama, backend üzerinden Open Gateway Authorization Code akışını başlatır.
+2. Number Verification sonucu `true` olmadan korumalı işlemler kullanılamaz.
+3. Backend, aynı doğrulanmış oturumla Quality on Demand oturumu oluşturur.
+4. Uygulama HLS akışını oynatır, QoD durumuna göre varyant seçer ve MP4 kaydı üretir.
+5. MP4 Android paylaşım menüsüyle Lifebox'a aktarılabilir ve multipart olarak backend'e yüklenir.
+6. Backend hızlıca `202 Accepted` döndürür; tek GPU işi sıraya alınır.
+7. Mobil uygulama `QUEUED`, `PROCESSING`, `DONE` ve `FAILED` durumlarını izler.
+8. Tamamlanan araç bilgisi, tespit listesi ve ham `results.json` uygulamada gösterilir.
+
+VM kurulumu ve final prova adımları [docs/FINAL_OPERATIONS.md](docs/FINAL_OPERATIONS.md) içinde açıklanmıştır.
+
 ## Docker ile Çalıştırma
 
 Gereksinimler: Docker Engine, NVIDIA Container Toolkit ve erişilebilir Hugging Face model deposu.
 
 ```powershell
 $env:DOCKER_BUILDKIT = "1"
-docker build -t 5g-yol-guvenligi:latest .
+docker build -t teknofest-2026/5g-yol-guvenligi:latest .
 
 docker run --rm --gpus all `
   -v "${PWD}\video.mp4:/app/data/input/video.mp4:ro" `
   -v "${PWD}\output:/app/data/output" `
-  5g-yol-guvenligi:latest
+  teknofest-2026/5g-yol-guvenligi:latest
 ```
 
 Model deposu erişim anahtarı gerektiriyorsa anahtar dosyasını Git dışında tutarak derleme sırasında Docker secret olarak verin:

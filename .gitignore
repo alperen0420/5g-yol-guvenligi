@@ -9,6 +9,8 @@ htmlcov/
 .env
 .env.*
 .hf_token
+services/final_backend/final-backend.env
+.venv-backend/
 
 # Generated worktrees and local datasets
 artifacts/
@@ -16,6 +18,8 @@ data/
 annotated/
 tmp/
 downloads/
+output/
+third_party/**/build/
 
 # Local media and videos
 *.mp4
