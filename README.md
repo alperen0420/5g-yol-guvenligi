@@ -18,11 +18,12 @@ Sistem aşağıdaki çıktıları üretir:
 `main.py`, resmi giriş ve çıkış yollarını yönetir. Çalışma sırası aşağıdaki gibidir:
 
 1. `weights_manifest.json` içindeki ağırlıklar Hugging Face deposundan alınır ve SHA-256 ile doğrulanır.
-2. `offline_runner` ana araç takibini, algılayıcıları, zamansal birleştirmeyi ve hareket analizini yürütür.
-3. Araç özeti, kemer ve yolcu seçicileri ana araç izini kullanarak zamansal olay kayıtları üretir.
-4. `teknofest_results` tüm olayları resmi `results.json` sözleşmesine dönüştürür.
-5. FastAPI backend'i MP4 yüklemesini kabul eder, final Docker imajını GPU ile çalıştırır ve işlem durumunu sunar.
-6. Flutter uygulaması Number Verification, QoD, HLS kaydı, yükleme ve sonuç görüntüleme akışını yönetir.
+2. 1080p üzerindeki girişler GPU hızlandırmalı video ön işleme ile en-boy oranı korunarak bir kez 1080p sınıfına getirilir.
+3. `offline_runner` ana araç takibini, algılayıcıları, zamansal birleştirmeyi ve hareket analizini yürütür.
+4. Araç özeti, kemer ve yolcu seçicileri ana araç izini kullanarak zamansal olay kayıtları üretir.
+5. `teknofest_results` tüm olayları resmi `results.json` sözleşmesine dönüştürür.
+6. FastAPI backend'i MP4 yüklemesini kabul eder, final Docker imajını GPU ile çalıştırır ve işlem durumunu sunar.
+7. Flutter uygulaması Number Verification, QoD, HLS kaydı, yükleme ve sonuç görüntüleme akışını yönetir.
 
 Modül sorumlulukları için [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), ağırlık envanteri için [docs/MODEL_REGISTRY.md](docs/MODEL_REGISTRY.md) dosyalarına bakınız.
 
@@ -79,6 +80,11 @@ docker build --secret id=hf_token,src=.hf_token -t 5g-yol-guvenligi:latest .
 ```
 
 Başarılı çalıştırma sonunda çıktı `/app/data/output/results.json` yolunda oluşur.
+
+Tesla T4 doğrulamasında 3840x2160 çözünürlüklü yaklaşık 114 saniyelik bir giriş,
+resmi konteyner sözleşmesiyle 468 saniyede tamamlanmıştır. Ön işleme, 4K girdiyi
+bir kez 1080p sınıfına getirerek tüm alt modellerin aynı analiz videosunu
+kullanmasını sağlar; 1080p ve daha küçük girdiler yeniden kodlanmaz.
 
 ## Yerel Geliştirme Ortamı
 

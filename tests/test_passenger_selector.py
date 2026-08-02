@@ -256,7 +256,11 @@ def test_two_independent_rear_passenger_zones_emit_both_rear_seats() -> None:
         "passenger:rear_left",
         "passenger:rear_right",
     ]
-    assert {decision.first_ts_ms for decision in decisions} == {2200, 2600}
+    # The camera faces the vehicle: image-right is vehicle-left.
+    assert [(decision.label, decision.first_ts_ms) for decision in decisions] == [
+        ("passenger:rear_left", 2600),
+        ("passenger:rear_right", 2200),
+    ]
 
 
 def test_visible_exit_rear_passenger_emits_without_promoting_low_light_support() -> None:
@@ -277,7 +281,7 @@ def test_visible_exit_rear_passenger_emits_without_promoting_low_light_support()
 
     decisions = confirm_passenger_faces(observations)
 
-    assert [decision.label for decision in decisions] == ["passenger:rear_left"]
+    assert [decision.label for decision in decisions] == ["passenger:rear_right"]
     assert decisions[0].first_ts_ms == 5000
 
 
@@ -473,7 +477,7 @@ def test_yolo_upper_rear_track_without_standard_passenger_can_emit_single_label(
 
     decisions = confirm_passenger_faces(observations)
 
-    assert [decision.label for decision in decisions] == ["passenger:rear_right"]
+    assert [decision.label for decision in decisions] == ["passenger:rear_left"]
     assert decisions[0].first_ts_ms == 2600
 
 
@@ -631,7 +635,7 @@ def test_weak_separated_upper_rear_track_is_not_promoted_to_second_passenger() -
 
     decisions = confirm_passenger_faces(observations)
 
-    assert [decision.label for decision in decisions] == ["passenger:rear_right"]
+    assert [decision.label for decision in decisions] == ["passenger:rear_left"]
 
 
 def test_weak_rear_window_passenger_track_fails_closed() -> None:
@@ -682,7 +686,7 @@ def test_low_light_rear_support_does_not_emit_second_rear_passenger_with_visible
 
     decisions = confirm_passenger_faces(observations)
 
-    assert [decision.label for decision in decisions] == ["passenger:rear_left"]
+    assert [decision.label for decision in decisions] == ["passenger:rear_right"]
 
 
 def test_drifting_low_light_support_only_keeps_front_exit_visible_passenger() -> None:
@@ -703,7 +707,7 @@ def test_drifting_low_light_support_only_keeps_front_exit_visible_passenger() ->
 
     decisions = confirm_passenger_faces(observations)
 
-    assert [decision.label for decision in decisions] == ["passenger:rear_left"]
+    assert [decision.label for decision in decisions] == ["passenger:rear_right"]
 
 
 def test_long_mixed_visible_rear_track_survives_low_average_confidence() -> None:
@@ -724,7 +728,7 @@ def test_long_mixed_visible_rear_track_survives_low_average_confidence() -> None
 
     decisions = confirm_passenger_faces(observations)
 
-    assert [decision.label for decision in decisions] == ["passenger:rear_left"]
+    assert [decision.label for decision in decisions] == ["passenger:rear_right"]
 
 
 def test_tiny_low_confidence_upper_rear_window_track_fails_closed() -> None:

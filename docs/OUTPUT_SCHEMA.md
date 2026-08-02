@@ -58,4 +58,7 @@ Her kayıt aşağıdaki alanları içerir:
 
 `arka_koltuk_1`, `arka_koltuk_2`, `on_koltuk`
 
+Arka koltuk yönleri araç koordinatına göredir. Aracı önden gören kamerada görüntünün
+solu aracın sağına, görüntünün sağı aracın soluna karşılık gelecek biçimde dönüştürülür.
+
 Olaylar aynı etiket için zamansal olarak birleştirilir; böylece ardışık karelerdeki aynı gözlem tekrarlı JSON kaydına dönüşmez. Şema `src/pipeline/delivery/teknofest_results.py` tarafından doğrulanır.

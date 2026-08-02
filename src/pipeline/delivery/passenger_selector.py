@@ -790,6 +790,12 @@ def _has_concurrent_separate_driver_evidence(track: _FaceTrack, driver: _FaceTra
 
 
 def _assign_passenger_seats(candidates: list[_PassengerCandidate]) -> list[tuple[str, _FaceTrack]]:
+    """Map image-space detections to vehicle-space seat labels.
+
+    The delivery camera observes the vehicle from the front. Image-left is
+    therefore vehicle-right, and image-right is vehicle-left.
+    """
+
     assignments: list[tuple[str, _FaceTrack]] = []
     front_candidates = [candidate for candidate in candidates if candidate.kind == "front_visible"]
     if front_candidates:
@@ -801,14 +807,14 @@ def _assign_passenger_seats(candidates: list[_PassengerCandidate]) -> list[tuple
     if not selected:
         return assignments
     if len(selected) == 1:
-        label = "passenger:rear_left" if selected[0].mean_x_rel <= 0.55 else "passenger:rear_right"
+        label = "passenger:rear_right" if selected[0].mean_x_rel <= 0.55 else "passenger:rear_left"
         assignments.append((label, selected[0]))
         return assignments
-    left, right = sorted(selected[:2], key=lambda track: track.mean_x_rel)
+    image_left, image_right = sorted(selected[:2], key=lambda track: track.mean_x_rel)
     assignments.extend(
         [
-            ("passenger:rear_left", left),
-            ("passenger:rear_right", right),
+            ("passenger:rear_left", image_right),
+            ("passenger:rear_right", image_left),
         ]
     )
     return assignments

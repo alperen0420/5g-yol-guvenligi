@@ -34,6 +34,12 @@ docker run --rm --gpus all \
 test -s /tmp/teknofest-output/results.json
 ```
 
+1080p üzerindeki girişler konteyner içinde en-boy oranı korunarak bir kez 1080p
+sınıfına normalize edilir. CUDA decode/scale ve NVENC kullanılabilir değilse CPU
+kodlama yoluna kontrollü geçiş yapılır. Tesla T4 üzerinde 3840x2160 çözünürlüklü,
+yaklaşık 114 saniyelik doğrulama girdisi resmi komutla 468 saniyede tamamlanmış;
+`results.json` şema kontrolünden geçmiştir.
+
 İmaj kimliği ve bütünlük bilgisi değişiklik dondurma işleminden hemen önce
 kaydedilir:
 
@@ -107,3 +113,4 @@ apps/final_mobile/build/app/outputs/flutter-apk/app-release.apk
 - Open Gateway sırları yalnız izinleri `600` olan VM ortam dosyasında bulunur.
 - Git çalışma ağacı ve HF model manifesti doğrulanır.
 - 1080p, 240p ve HLS kaydı aynı imajla ve video başına on dakikanın altında çalıştırılır.
+- 1080p üzerindeki girdilerde logdaki `video_normalization` ve toplam `delivery` süreleri kontrol edilir.
