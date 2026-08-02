@@ -1,6 +1,13 @@
 # Final Mobil Uygulama
 
-Flutter tabanli Android uygulamasi final akisini tek ekranda yonetir:
+Flutter tabanli Trafik YZ Android uygulamasi final akisini uc ana ekranda
+yonetir:
+
+- `Akis`: Number Verification, QoD, HLS kaydi, MP4 paylasimi ve inference
+- `AI Sonucu`: arac bilgisi, kategori filtreli tespitler ve ham `results.json`
+- `Izler`: korelasyon kimlikleri, backend olaylari ve hazirlik kontrolu
+
+Uctan uca islem zinciri:
 
 1. Open Gateway Authorization Code ve Number Verification
 2. Quality on Demand oturumu
