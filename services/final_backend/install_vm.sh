@@ -4,7 +4,12 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$repo_root"
 
-python3 -m venv .venv-backend
+if ! python3 -c 'import ensurepip' >/dev/null 2>&1; then
+  sudo apt-get update
+  sudo apt-get install -y python3-venv
+fi
+
+python3 -m venv --clear .venv-backend
 .venv-backend/bin/python -m pip install --upgrade pip
 .venv-backend/bin/pip install -r services/final_backend/requirements.txt
 
