@@ -18,10 +18,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 COPY third_party/GlobustVP ./third_party/GlobustVP
-COPY main.py weights_manifest.json requirements.txt ./
-COPY configs ./configs
-COPY src ./src
-COPY scripts/manage-weights.py ./scripts/manage-weights.py
+COPY requirements.txt ./
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
@@ -50,7 +47,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && python -m pip install --no-deps ultralytics==8.4.30 \
     && python -m pip install --no-deps mediapipe==0.10.33 \
     && python -m pip install --no-deps sixdrepnet==0.1.6 \
-    && python -m pip install --no-deps onnxruntime==1.19.2 \
+    && python -m pip install --no-deps onnxruntime-gpu==1.19.2 \
     && python -m pip install --no-deps onnx_paddleocr==0.2.4 \
     && find /usr/local/lib/python3.11/dist-packages/torch \
         /usr/local/lib/python3.11/dist-packages/onnxruntime \
@@ -94,6 +91,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         /usr/local/lib/python3.11/dist-packages/scikit_learn* \
     && rm -rf /var/lib/apt/lists/* /tmp/* /root/.cache
 
+COPY weights_manifest.json ./
+
 ARG MODEL_CACHE_BUST=0
 RUN --mount=type=secret,id=hf_token,required=false <<'SH'
 set -eu
@@ -117,6 +116,11 @@ snapshot_download(
 PY
 rm -rf /app/.cache/huggingface
 SH
+
+COPY main.py ./
+COPY configs ./configs
+COPY src ./src
+COPY scripts/manage-weights.py ./scripts/manage-weights.py
 
 # Official command: python main.py
 CMD ["python", "main.py"]

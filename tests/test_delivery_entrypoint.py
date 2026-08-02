@@ -87,6 +87,7 @@ def test_run_delivery_processes_single_official_video(tmp_path: Path) -> None:
         run_seatbelt_selector=fake_run_seatbelt_selector,
         run_passenger_selector=fake_run_passenger_selector,
         run_vehicle_summary_selector=fake_run_vehicle_summary_selector,
+        prepare_video=lambda **kwargs: Path(kwargs["input_path"]),
     )
 
     assert calls == [
@@ -202,6 +203,7 @@ def test_run_delivery_maps_seatbelt_selector_event_to_official_violation(tmp_pat
         run_seatbelt_selector=fake_run_seatbelt_selector,
         run_passenger_selector=lambda **_: [],
         run_vehicle_summary_selector=lambda **_: [],
+        prepare_video=lambda **kwargs: Path(kwargs["input_path"]),
     )
 
     assert result["tespitler"] == [
@@ -272,6 +274,7 @@ def test_run_delivery_maps_passenger_selector_events_to_official_yolcular(tmp_pa
         run_seatbelt_selector=lambda **_: [],
         run_passenger_selector=fake_run_passenger_selector,
         run_vehicle_summary_selector=lambda **_: [],
+        prepare_video=lambda **kwargs: Path(kwargs["input_path"]),
     )
 
     assert result["tespitler"] == [

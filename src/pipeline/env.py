@@ -56,7 +56,12 @@ def create_onnxruntime_session(model_path: str | Path):
     if "CPUExecutionProvider" not in providers:
         msg = f"ONNX Runtime CPUExecutionProvider bulunamadi: providers={providers}"
         raise RuntimeError(msg)
-    return ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
+    preferred = [
+        provider
+        for provider in ("CUDAExecutionProvider", "CPUExecutionProvider")
+        if provider in providers
+    ]
+    return ort.InferenceSession(str(model_path), providers=preferred)
 
 
 def probe_onnxruntime_session(model_path: str | Path | None = None) -> dict[str, object]:
@@ -88,8 +93,8 @@ def probe_onnxruntime_session(model_path: str | Path | None = None) -> dict[str,
     try:
         session = create_onnxruntime_session(probe_model_path)
         session_providers = list(session.get_providers())
-        result["session_uses_cpu"] = bool(session_providers) and session_providers[0] == "CPUExecutionProvider"
-        result["detail"] = "ok" if result["session_uses_cpu"] else f"session_providers={session_providers}"
+        result["session_uses_cpu"] = "CPUExecutionProvider" in session_providers
+        result["detail"] = "ok" if session_providers else "session_has_no_provider"
     except Exception as exc:  # pragma: no cover - environment specific
         result["detail"] = f"session_failed: {exc.__class__.__name__}: {exc}"
     return result

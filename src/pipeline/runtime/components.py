@@ -223,6 +223,7 @@ class YoloDetectorModel:
             conf=self.score_threshold,
             imgsz=self.image_size,
             device=self.device_name,
+            half=self.device_name.startswith("cuda"),
             verbose=False,
         )[0]
         names = prediction.names
@@ -295,6 +296,7 @@ class YoloFaceDetectorModel:
                 conf=self.score_threshold,
                 imgsz=self.image_size,
                 device=self.device_name,
+                half=self.device_name.startswith("cuda"),
                 batch=len(chunk),
                 verbose=False,
             )
@@ -889,6 +891,7 @@ class WeatherClassifierModel:
             source=frame,
             imgsz=self.image_size,
             device=self.device_name,
+            half=self.device_name.startswith("cuda"),
             verbose=False,
         )[0]
         probs = getattr(prediction, "probs", None)
@@ -1153,6 +1156,7 @@ class YoloWorldCabinObjectModel:
             conf=threshold,
             imgsz=self.image_size,
             device=self.device_name,
+            half=self.device_name.startswith("cuda"),
             verbose=False,
         )[0]
         detections: list[ObjectDetectionResult] = []
@@ -1266,6 +1270,7 @@ class PoseEstimatorModel:
             conf=self.score_threshold,
             imgsz=self.image_size,
             device=self.device_name,
+            half=self.device_name.startswith("cuda"),
             verbose=False,
         )[0]
         if prediction.keypoints is None or prediction.boxes is None or len(prediction.boxes) == 0:
@@ -1468,7 +1473,12 @@ class FaceAnchorModel:
         self.image_size = max(160, int(image_size))
         session = create_onnxruntime_session(model_asset_path)
         self.face_detection = SCRFD(model_file=str(model_asset_path), session=session)
-        self.face_detection.prepare(ctx_id=-1, input_size=(self.image_size, self.image_size), det_thresh=min_confidence)
+        ctx_id = 0 if "CUDAExecutionProvider" in session.get_providers() else -1
+        self.face_detection.prepare(
+            ctx_id=ctx_id,
+            input_size=(self.image_size, self.image_size),
+            det_thresh=min_confidence,
+        )
 
     def detect_roi(self, frame, roi_bbox: BoundingBox | None) -> list[FaceAnchorResult]:  # noqa: ANN001
         if roi_bbox is None:

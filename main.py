@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import time
 from pathlib import Path
 from typing import Any, Callable
 
@@ -25,6 +26,7 @@ ModelLayoutPreparer = Callable[..., list[Path]]
 SeatbeltSelector = Callable[..., list[dict[str, Any]]]
 PassengerSelector = Callable[..., list[dict[str, Any]]]
 VehicleSummarySelector = Callable[..., list[dict[str, Any]]]
+VideoPreparer = Callable[..., Path]
 
 
 def run_delivery(
@@ -41,6 +43,7 @@ def run_delivery(
     run_seatbelt_selector: SeatbeltSelector | None = None,
     run_passenger_selector: PassengerSelector | None = None,
     run_vehicle_summary_selector: VehicleSummarySelector | None = None,
+    prepare_video: VideoPreparer | None = None,
 ) -> dict[str, Any]:
     """Run the canonical single-video inference flow and write results.json."""
 
@@ -73,43 +76,70 @@ def run_delivery(
         from pipeline.delivery.passenger_selector import run_passenger_selector
     if run_vehicle_summary_selector is None:
         from pipeline.delivery.vehicle_summary_selector import run_vehicle_summary_selector
+    if prepare_video is None:
+        from pipeline.delivery.video_preprocessor import prepare_analysis_video
 
+        prepare_video = prepare_analysis_video
+
+    delivery_started = time.monotonic()
+    stage_started = time.monotonic()
     prepare_models(
         manifest_path=WEIGHTS_MANIFEST_PATH,
         source_root=model_root,
         app_root=ROOT,
     )
+    _log_stage("model_layout", stage_started)
+
+    stage_started = time.monotonic()
+    analysis_input_path = Path(prepare_video(input_path=input_path, work_dir=work_dir))
+    _log_stage("video_normalization", stage_started)
 
     run_dir = work_dir / input_path.stem
+    stage_started = time.monotonic()
     run_pipeline(
-        input_path=input_path,
+        input_path=analysis_input_path,
         config_path=config_path,
         output_dir=run_dir,
         calibration_mode=calibration_mode,
         collect_annotations=False,
         write_annotated=False,
     )
+    _log_stage("core_pipeline", stage_started)
+    stage_started = time.monotonic()
     passenger_events = run_passenger_selector(
-        input_path=input_path,
+        input_path=analysis_input_path,
         app_root=ROOT,
         run_dir=run_dir,
     )
+    _log_stage("passenger_selector", stage_started)
+    stage_started = time.monotonic()
     seatbelt_events = run_seatbelt_selector(
-        input_path=input_path,
+        input_path=analysis_input_path,
         app_root=ROOT,
         run_dir=run_dir,
     )
+    _log_stage("seatbelt_selector", stage_started)
+    stage_started = time.monotonic()
     vehicle_summary_events = run_vehicle_summary_selector(
-        input_path=input_path,
+        input_path=analysis_input_path,
         app_root=ROOT,
         run_dir=run_dir,
     )
-    return export_results(
+    _log_stage("vehicle_summary_selector", stage_started)
+    stage_started = time.monotonic()
+    result = export_results(
         run_dir=run_dir,
         output_path=output_path,
         video_id=input_path.name,
         extra_events=vehicle_summary_events + seatbelt_events + passenger_events,
     )
+    _log_stage("results_export", stage_started)
+    print(f"stage=delivery_total seconds={time.monotonic() - delivery_started:.3f}", flush=True)
+    return result
+
+
+def _log_stage(name: str, started_at: float) -> None:
+    print(f"stage={name} seconds={time.monotonic() - started_at:.3f}", flush=True)
 
 
 def main() -> int:

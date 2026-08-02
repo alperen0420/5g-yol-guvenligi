@@ -30,7 +30,9 @@ def main() -> int:
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
     for expected in (
         "FROM nvidia/cuda:12.1.0-base-ubuntu22.04",
-        "COPY main.py weights_manifest.json requirements.txt ./",
+        "COPY requirements.txt ./",
+        "COPY weights_manifest.json ./",
+        "COPY main.py ./",
         'CMD ["python", "main.py"]',
         "snapshot_download(",
     ):

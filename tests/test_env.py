@@ -36,3 +36,31 @@ def test_create_onnxruntime_session_uses_available_cpu_provider(
             "providers": ["CPUExecutionProvider"],
         }
     ]
+
+
+def test_create_onnxruntime_session_prefers_cuda_with_cpu_fallback(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    from pipeline import env
+
+    model_path = tmp_path / "model.onnx"
+    model_path.write_bytes(b"model")
+    calls: list[dict[str, object]] = []
+    fake_ort = SimpleNamespace(
+        get_available_providers=lambda: ["CPUExecutionProvider", "CUDAExecutionProvider"],
+        InferenceSession=lambda path, providers: calls.append(
+            {"model_path": path, "providers": providers}
+        )
+        or object(),
+    )
+    monkeypatch.setitem(sys.modules, "onnxruntime", fake_ort)
+
+    env.create_onnxruntime_session(model_path)
+
+    assert calls == [
+        {
+            "model_path": str(model_path),
+            "providers": ["CUDAExecutionProvider", "CPUExecutionProvider"],
+        }
+    ]

@@ -38,7 +38,9 @@ def test_dockerfile_matches_official_delivery_contract() -> None:
     assert "strip --strip-unneeded" in text
     assert "find /usr/local/lib/python3.11/dist-packages/nvidia" not in text
     assert "/tmp/ultralytics" in text
-    assert "COPY main.py weights_manifest.json requirements.txt ./" in text
+    assert "COPY requirements.txt ./" in text
+    assert "COPY weights_manifest.json ./" in text
+    assert "COPY main.py ./" in text
     assert "COPY src ./src" in text
     assert "COPY configs ./configs" in text
     assert "COPY third_party/GlobustVP ./third_party/GlobustVP" in text
@@ -110,8 +112,8 @@ def test_dockerfile_installs_onnx_paddleocr_outside_resolver() -> None:
     assert "python -m pip install --no-deps ultralytics==8.4.30" in dockerfile
     assert "python -m pip install --no-deps mediapipe==0.10.33" in dockerfile
     assert "python -m pip install --no-deps sixdrepnet==0.1.6" in dockerfile
-    assert "python -m pip install --no-deps onnxruntime==1.19.2" in dockerfile
-    assert "python -m pip install --no-deps onnxruntime-gpu==1.19.2" not in dockerfile
+    assert "python -m pip install --no-deps onnxruntime-gpu==1.19.2" in dockerfile
+    assert "python -m pip install --no-deps onnxruntime==1.19.2" not in dockerfile
     assert "python -m pip install --no-deps onnx_paddleocr==0.2.4" in dockerfile
 
 
