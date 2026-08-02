@@ -72,7 +72,7 @@ def enhance_low_resolution_video(
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         use_half = device.type == "cuda"
         model = _load_model(model_path, device=device, use_half=use_half)
-        process = _start_encoder(output_path, target_width, target_height, fps, use_gpu=use_half)
+        process = _start_encoder(output_path, target_width, target_height, fps)
         assert process.stdin is not None
 
         group: list[Any] = []
@@ -230,13 +230,11 @@ def _start_encoder(
     width: int,
     height: int,
     fps: float,
-    *,
-    use_gpu: bool,
 ) -> subprocess.Popen[bytes]:
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg is None:
         raise RuntimeError("ffmpeg executable is unavailable")
-    command = _encoder_command(ffmpeg, output_path, width, height, fps, use_gpu=use_gpu)
+    command = _encoder_command(ffmpeg, output_path, width, height, fps)
     return subprocess.Popen(
         command,
         stdin=subprocess.PIPE,
@@ -251,25 +249,8 @@ def _encoder_command(
     width: int,
     height: int,
     fps: float,
-    *,
-    use_gpu: bool,
 ) -> list[str]:
-    encoder = [
-        "-c:v",
-        "h264_nvenc",
-        "-preset",
-        "p1",
-        "-tune",
-        "hq",
-        "-cq",
-        "18",
-        "-b:v",
-        "0",
-        "-pix_fmt",
-        "gbrp",
-    ]
-    if not use_gpu:
-        encoder = ["-c:v", "libx264rgb", "-preset", "ultrafast", "-crf", "18", "-pix_fmt", "gbrp"]
+    encoder = ["-c:v", "libx264rgb", "-preset", "ultrafast", "-crf", "23", "-pix_fmt", "gbrp"]
     return [
         ffmpeg,
         "-hide_banner",
