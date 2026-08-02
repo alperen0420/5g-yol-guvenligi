@@ -25,7 +25,7 @@ Sistem aşağıdaki çıktıları üretir:
 6. FastAPI backend'i MP4 yüklemesini kabul eder, final Docker imajını GPU ile çalıştırır ve işlem durumunu sunar.
 7. Flutter uygulaması Number Verification, QoD, HLS kaydı, yükleme ve sonuç görüntüleme akışını yönetir.
 
-Modül sorumlulukları için [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), ağırlık envanteri için [docs/MODEL_REGISTRY.md](docs/MODEL_REGISTRY.md) dosyalarına bakınız.
+Modül sorumlulukları için [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), ağırlık envanteri için [docs/MODEL_REGISTRY.md](docs/MODEL_REGISTRY.md) dosyalarına bakınız. Son teknik yayın sonrasında yapılan geliştirmeler ve ölçüm sonuçları [docs/GELISTIRME_VE_DOGRULAMA_GUNLUGU.md](docs/GELISTIRME_VE_DOGRULAMA_GUNLUGU.md) içinde toplu olarak açıklanmıştır.
 
 ## Proje Yapısı
 
