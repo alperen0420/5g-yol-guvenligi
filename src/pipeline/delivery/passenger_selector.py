@@ -459,25 +459,28 @@ def _apply_rear_occupancy_prior(
             )
             support[decision.label].append((track_id, decision, int(timestamp)))
 
-    candidates: list[tuple[int, int, float, str]] = []
-    for label, entries in support.items():
-        if len(entries) < min_support_tracks:
-            continue
-        mean_confidence = statistics.fmean(entry[1].confidence for entry in entries)
-        if mean_confidence < min_mean_confidence:
-            continue
-        ordered = sorted(entries, key=lambda entry: entry[2])
-        confirmation_ts = ordered[min_support_tracks - 1][2]
-        candidates.append((confirmation_ts, -len(entries), -mean_confidence, label))
-    if not candidates:
+    strongest_by_track: dict[str, tuple[str, PassengerSeatDecision, int]] = {}
+    for entries in support.values():
+        for entry in entries:
+            current = strongest_by_track.get(entry[0])
+            if current is None or entry[1].confidence > current[1].confidence:
+                strongest_by_track[entry[0]] = entry
+    occupancy_support = sorted(
+        strongest_by_track.values(),
+        key=lambda entry: (entry[2], -entry[1].confidence, entry[1].label),
+    )
+    if len(occupancy_support) < min_support_tracks:
         return copied
 
-    canonical_label = min(candidates)[-1]
+    occupancy_confidence = statistics.fmean(entry[1].confidence for entry in occupancy_support)
+    if occupancy_confidence < min_mean_confidence:
+        return copied
+
+    canonical_label = occupancy_support[0][1].label
     stable_labels = {canonical_label}
     stable_confidences = {
         canonical_label: _round_confidence(
-            statistics.fmean(entry[1].confidence for entry in support[canonical_label])
-            * REAR_OCCUPANCY_PRIOR_CONFIDENCE_SCALE
+            occupancy_confidence * REAR_OCCUPANCY_PRIOR_CONFIDENCE_SCALE
         )
     }
 
@@ -508,7 +511,7 @@ def _apply_rear_occupancy_prior(
             decisions.append(
                 PassengerSeatDecision(
                     label=label,
-                    hits=len(support[label]),
+                    hits=(len(occupancy_support) if label == canonical_label else len(support[label])),
                     confidence=stable_confidences[label],
                     first_ts_ms=int(timestamp),
                     event_ts_ms=int(timestamp),

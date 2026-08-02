@@ -964,6 +964,23 @@ def test_rear_occupancy_prior_uses_earliest_repeated_seat_as_reference() -> None
     )
 
 
+def test_rear_occupancy_prior_accepts_cross_view_seat_flip_as_presence_support() -> None:
+    decisions = {
+        "1": [PassengerSeatDecision("passenger:rear_right", 4, 0.78, 1000)],
+        "2": [PassengerSeatDecision("passenger:rear_left", 4, 0.82, 3000)],
+    }
+
+    propagated = _apply_rear_occupancy_prior(
+        decisions,
+        preferred_rear_timestamps={"1": 1600, "2": 3600, "3": 5600},
+    )
+
+    assert all(
+        [decision.label for decision in propagated[track_id]] == ["passenger:rear_right"]
+        for track_id in ("1", "2", "3")
+    )
+
+
 def test_rear_occupancy_prior_opens_second_seat_only_with_repeated_co_observation() -> None:
     decisions = {
         "1": [
