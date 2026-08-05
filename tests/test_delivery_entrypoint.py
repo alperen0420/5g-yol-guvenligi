@@ -76,6 +76,10 @@ def test_run_delivery_processes_single_official_video(tmp_path: Path) -> None:
         calls.append(("vehicle-summary", kwargs))
         return []
 
+    def fake_run_semantic_action_selector(**kwargs: object) -> list[dict[str, object]]:
+        calls.append(("semantic-action", kwargs))
+        return []
+
     def fake_run_native_plate_selector(**kwargs: object) -> list[dict[str, object]]:
         calls.append(("native-plate", kwargs))
         return []
@@ -91,6 +95,7 @@ def test_run_delivery_processes_single_official_video(tmp_path: Path) -> None:
         run_seatbelt_selector=fake_run_seatbelt_selector,
         run_passenger_selector=fake_run_passenger_selector,
         run_vehicle_summary_selector=fake_run_vehicle_summary_selector,
+        run_semantic_action_selector=fake_run_semantic_action_selector,
         run_native_plate_selector=fake_run_native_plate_selector,
         prepare_video=lambda **kwargs: Path(kwargs["input_path"]),
     )
@@ -143,6 +148,14 @@ def test_run_delivery_processes_single_official_video(tmp_path: Path) -> None:
         ),
         (
             "vehicle-summary",
+            {
+                "input_path": input_path,
+                "app_root": delivery_main.ROOT,
+                "run_dir": work_dir / "video_001",
+            },
+        ),
+        (
+            "semantic-action",
             {
                 "input_path": input_path,
                 "app_root": delivery_main.ROOT,
@@ -218,6 +231,7 @@ def test_run_delivery_maps_seatbelt_selector_event_to_official_violation(tmp_pat
         run_seatbelt_selector=fake_run_seatbelt_selector,
         run_passenger_selector=lambda **_: [],
         run_vehicle_summary_selector=lambda **_: [],
+        run_semantic_action_selector=lambda **_: [],
         run_native_plate_selector=lambda **_: [],
         prepare_video=lambda **kwargs: Path(kwargs["input_path"]),
     )
@@ -290,6 +304,7 @@ def test_run_delivery_maps_passenger_selector_events_to_official_yolcular(tmp_pa
         run_seatbelt_selector=lambda **_: [],
         run_passenger_selector=fake_run_passenger_selector,
         run_vehicle_summary_selector=lambda **_: [],
+        run_semantic_action_selector=lambda **_: [],
         run_native_plate_selector=lambda **_: [],
         prepare_video=lambda **kwargs: Path(kwargs["input_path"]),
     )
@@ -325,5 +340,6 @@ def test_run_delivery_fails_fast_when_input_video_is_missing(tmp_path: Path) -> 
             run_seatbelt_selector=lambda **_: [],
             run_passenger_selector=lambda **_: [],
             run_vehicle_summary_selector=lambda **_: [],
+            run_semantic_action_selector=lambda **_: [],
             run_native_plate_selector=lambda **_: [],
         )

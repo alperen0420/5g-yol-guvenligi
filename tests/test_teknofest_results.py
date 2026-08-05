@@ -608,6 +608,69 @@ def test_build_teknofest_results_collapses_sustained_signal_to_one_episode():
     ]
 
 
+def test_build_teknofest_results_groups_confirmed_onset_with_later_core_event():
+    rows = [
+        _base_event(
+            event_id="semantic-water-onset",
+            ts_ms=1000,
+            episode_ts_ms=3000,
+            derived_labels=["water_drinking"],
+            derived_confidences={"water_drinking": 0.91},
+        ),
+        _base_event(
+            event_id="core-water-confirmation",
+            ts_ms=3400,
+            derived_labels=["water_drinking"],
+            derived_confidences={"water_drinking": 0.82},
+        ),
+    ]
+
+    result = build_teknofest_results(rows, video_id="video_001.mp4")
+
+    assert result["tespitler"] == [
+        {
+            "zaman_saniye": 1.0,
+            "kategori": "sofor_eylemi",
+            "etiket": "su_icme",
+            "confidence_score": 0.91,
+        }
+    ]
+
+
+def test_build_teknofest_results_applies_track_scoped_derived_label_suppression():
+    rows = [
+        _base_event(
+            event_id="core-toy",
+            track_id="7",
+            ts_ms=41400,
+            derived_labels=["cabin:toy"],
+        ),
+        _base_event(
+            event_id="semantic-toy",
+            track_id="7",
+            ts_ms=39400,
+            derived_labels=["semantic:cabin:toy"],
+            derived_confidences={"semantic:cabin:toy": 0.84},
+            suppress_derived_labels=["cabin:toy"],
+            suppression_start_ms=41000,
+            suppression_end_ms=42000,
+        ),
+        _base_event(
+            event_id="same-track-later-toy",
+            track_id="7",
+            ts_ms=50000,
+            derived_labels=["cabin:toy"],
+        ),
+    ]
+
+    result = build_teknofest_results(rows, video_id="video_001.mp4")
+
+    assert [(row["zaman_saniye"], row["etiket"]) for row in result["tespitler"]] == [
+        (39.4, "teknocan"),
+        (50.0, "teknocan"),
+    ]
+
+
 def test_build_teknofest_results_requires_vehicle_color():
     rows = [_base_event(vehicle_color=None, vehicle_color_conf=None)]
 

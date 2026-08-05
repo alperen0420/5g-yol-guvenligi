@@ -199,6 +199,64 @@ def test_front_passenger_requires_concurrent_same_depth_face_track() -> None:
     assert decisions[0].event_ts_ms == 0
 
 
+def test_front_passenger_accepts_stable_low_light_face_beside_visible_driver() -> None:
+    observations = []
+    for ts_ms, confidence in ((1000, 0.12), (1320, 0.14), (1640, 0.27)):
+        observations.extend(
+            [
+                FaceObservation(
+                    ts_ms=ts_ms,
+                    x_rel=0.72,
+                    y_rel=0.19,
+                    width_rel=0.045,
+                    confidence=0.54,
+                    source="yolo_face",
+                ),
+                FaceObservation(
+                    ts_ms=ts_ms,
+                    x_rel=0.49,
+                    y_rel=0.17,
+                    width_rel=0.043,
+                    confidence=confidence,
+                    source="scrfd_low_light",
+                ),
+            ]
+        )
+
+    decisions = confirm_passenger_faces(observations)
+
+    assert [decision.label for decision in decisions] == ["passenger:front"]
+    assert decisions[0].hits == 3
+    assert decisions[0].event_ts_ms == 1000
+
+
+def test_low_light_front_passenger_requires_three_concurrent_pairs() -> None:
+    observations = []
+    for ts_ms in (0, 320):
+        observations.extend(
+            [
+                FaceObservation(
+                    ts_ms=ts_ms,
+                    x_rel=0.72,
+                    y_rel=0.19,
+                    width_rel=0.045,
+                    confidence=0.55,
+                    source="yolo_face",
+                ),
+                FaceObservation(
+                    ts_ms=ts_ms,
+                    x_rel=0.49,
+                    y_rel=0.17,
+                    width_rel=0.043,
+                    confidence=0.20,
+                    source="scrfd_low_light",
+                ),
+            ]
+        )
+
+    assert confirm_passenger_faces(observations) == []
+
+
 def test_one_off_extra_face_is_suppressed_by_stability_gate() -> None:
     observations = [
         FaceObservation(ts_ms=0, x_rel=0.75, y_rel=0.32, width_rel=0.10, confidence=0.93),
