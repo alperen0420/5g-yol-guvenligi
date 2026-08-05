@@ -1,0 +1,61 @@
+name: Android Prototype APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      qod_scenario:
+        description: Cihaz provasındaki QoD sonucu
+        required: true
+        default: success
+        type: choice
+        options:
+          - success
+          - failure
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Kaynakları al
+        uses: actions/checkout@v4
+
+      - name: Node.js hazırla
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20.19.4
+          cache: npm
+
+      - name: Java hazırla
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+
+      - name: Bağımlılıkları kur
+        run: npm ci
+
+      - name: Release APK üret
+        run: |
+          if [ "${{ github.event.inputs.qod_scenario }}" = "failure" ]; then
+            npm run android:release:qod-fallback
+          else
+            npm run android:release
+          fi
+
+      - name: APK bütünlük değerini üret
+        run: sha256sum dist/*.apk > dist/SHA256SUMS.txt
+
+      - name: APK'yı artefakt olarak ekle
+        uses: actions/upload-artifact@v4
+        with:
+          name: trafik-yz-prototype-${{ github.event.inputs.qod_scenario || 'success' }}
+          path: |
+            dist/*.apk
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
