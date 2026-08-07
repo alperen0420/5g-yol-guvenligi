@@ -1,0 +1,11 @@
+{
+  "version": "v1.1.0",
+  "metrics": {
+    "behavior_macro_f1_target": 0.75,
+    "qod_trigger_recall_target": 0.90,
+    "qod_trigger_precision_target": 0.60,
+    "plate_ocr_gain_points_target": 15.0,
+    "low_quality_latency_ms_target": 500,
+    "high_quality_latency_ms_target": 1500
+  }
+}
