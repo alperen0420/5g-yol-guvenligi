@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import functools
 import json
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -94,6 +95,13 @@ def test_l4_profile_uses_available_memory_without_changing_training_semantics() 
     assert defaults["epochs_unfreeze"] == 8
     assert defaults["final_refit_epochs"] == 3
     assert defaults["inference_stride_s"] == 0.5
+
+
+def test_l4_fast_profile_does_not_block_training_on_canonical_baselines() -> None:
+    defaults = _run_config_defaults(_notebook_source())
+
+    assert defaults["run_baseline"] is False
+    assert defaults["create_stream_variant"] is False
 
 
 def test_l4_profile_enables_asynchronous_cuda_input_pipeline() -> None:
@@ -199,7 +207,7 @@ def test_baseline_emits_periodic_heartbeat_while_pipeline_runs() -> None:
     assert "status=running elapsed_seconds=" in source
 
 
-def test_baseline_validation_runs_before_adapter_training() -> None:
+def test_optional_baseline_validation_runs_after_adapter_training() -> None:
     module = ast.parse(_notebook_source())
     full_run = next(
         node
@@ -225,7 +233,7 @@ def test_baseline_validation_runs_before_adapter_training() -> None:
         and node.iter.func.attr == "items"
     )
 
-    assert baseline_assignment.lineno < training_loop.lineno
+    assert baseline_assignment.lineno > training_loop.lineno
 
 
 def test_baseline_reuses_models_already_downloaded_and_verified_by_bootstrap() -> None:
@@ -325,3 +333,69 @@ def test_face_detector_batches_vehicle_crops_and_restores_frame_coordinates() ->
     assert len(model.calls) == 1
     assert len(model.calls[0]["source"]) == 1  # type: ignore[arg-type]
     assert model.calls[0]["batch"] == 1
+
+
+def test_full_video_roi_passes_share_window_decode_and_detection(monkeypatch) -> None:
+    import numpy as np
+
+    namespace = _notebook_runtime_namespace()
+    config = namespace["RunConfig"]().validate()  # type: ignore[operator]
+    extractor = namespace["RoiExtractor"](Path("."), config)  # type: ignore[operator]
+    calls = {"capture": 0, "vehicle": 0, "face": 0}
+
+    class FakeCapture:
+        def __init__(self, _path: str) -> None:
+            calls["capture"] += 1
+
+        def isOpened(self) -> bool:
+            return True
+
+        def release(self) -> None:
+            return None
+
+    monkeypatch.setitem(sys.modules, "cv2", SimpleNamespace(VideoCapture=FakeCapture))
+    extractor._read_frame = lambda _capture, _time_s: np.zeros((32, 32, 3), dtype=np.uint8)
+
+    def select_vehicles(frames):
+        calls["vehicle"] += 1
+        return [(0.0, 0.0, 32.0, 32.0)] * len(frames)
+
+    def select_faces(frames, _vehicles):
+        calls["face"] += 1
+        return [(8.0, 4.0, 16.0, 12.0)] * len(frames)
+
+    extractor.select_vehicles = select_vehicles
+    extractor.select_faces = select_faces
+
+    first = extractor._load_window_inputs(Path("video.mp4"), 10.0, "source", include_faces=True)
+    second = extractor._load_window_inputs(Path("video.mp4"), 10.0, "source", include_faces=False)
+
+    assert first[0] is second[0]
+    assert calls == {"capture": 1, "vehicle": 1, "face": 1}
+
+
+def test_full_video_prediction_groups_all_roi_types_by_time_window() -> None:
+    module = ast.parse(_notebook_source())
+    function = next(
+        node
+        for node in module.body
+        if isinstance(node, ast.FunctionDef) and node.name == "predict_full_video"
+    )
+    center_loop = next(
+        node
+        for node in function.body
+        if isinstance(node, ast.For)
+        and isinstance(node.iter, ast.Call)
+        and isinstance(node.iter.func, ast.Name)
+        and node.iter.func.id == "enumerate"
+    )
+
+    assert any(
+        isinstance(node, ast.For)
+        and isinstance(node.iter, ast.Call)
+        and isinstance(node.iter.func, ast.Attribute)
+        and isinstance(node.iter.func.value, ast.Name)
+        and node.iter.func.value.id == "ROI_LABELS"
+        and node.iter.func.attr == "items"
+        for node in center_loop.body
+    )
