@@ -59,7 +59,7 @@ def _settings(tmp_path: Path) -> BackendSettings:
         open_gateway_base_url="https://gateway.example.test",
         open_gateway_client_id="client-id",
         open_gateway_client_secret="client-secret",
-        open_gateway_callback_url="http://vm.example.test/api/v1/auth/callback",
+        open_gateway_callback_url="http://vm.example.test/api/auth/callback",
         frontend_url="http://vm.example.test/",
         data_root=tmp_path / "final-backend",
         max_upload_bytes=1024,
@@ -99,7 +99,7 @@ def test_verified_session_qod_upload_and_result_flow(tmp_path: Path) -> None:
         state = flow["authorizationUrl"].split("state=", 1)[1]
 
         callback = client.get(
-            "/api/v1/auth/callback",
+            "/api/auth/callback",
             params={"code": "valid-code", "state": state},
             follow_redirects=False,
         )

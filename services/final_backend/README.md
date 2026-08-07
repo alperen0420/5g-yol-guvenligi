@@ -14,9 +14,10 @@ sudo systemctl restart final-backend@$USER.service
 curl http://127.0.0.1:8080/health
 ```
 
-VM güvenlik duvarında `8080/tcp` mobil cihazdan erişilebilir olmalıdır. Callback URL
-`http://<VM_IP>:8080/api/v1/auth/callback`, mobil callback ise
-`teknofest5g://auth/callback` olarak kaydedilir. Yapılandırma dosyası Git tarafından
+VM güvenlik duvarında `8080/tcp` mobil cihazdan erişilebilir olmalıdır. Open Gateway
+callback URL'si `http://<VM_IP>:8080/api/auth/callback`, mobil callback ise
+`teknofest5g://auth/callback` olarak kaydedilir. Eski `/api/v1/auth/callback` yolu
+geriye uyumlu alias olarak çalışmaya devam eder. Yapılandırma dosyası Git tarafından
 yok sayılır; erişim belirteçleri ve istemci sırrı kaynak koda yazılmaz.
 
 ## Operasyon

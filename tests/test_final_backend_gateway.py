@@ -18,7 +18,7 @@ def _settings(tmp_path) -> BackendSettings:
         open_gateway_base_url="https://gateway.example.test",
         open_gateway_client_id="client-id",
         open_gateway_client_secret="client-secret",
-        open_gateway_callback_url="http://vm.example.test/api/v1/auth/callback",
+        open_gateway_callback_url="http://vm.example.test/api/auth/callback",
         frontend_url="http://vm.example.test/",
         data_root=tmp_path,
     )
@@ -34,7 +34,7 @@ def test_authorization_url_contains_required_oauth_fields_and_scopes(tmp_path) -
     assert query == {
         "response_type": ["code"],
         "client_id": ["client-id"],
-        "redirect_uri": ["http://vm.example.test/api/v1/auth/callback"],
+        "redirect_uri": ["http://vm.example.test/api/auth/callback"],
         "state": ["csrf-state"],
         "scope": [" ".join(OPEN_GATEWAY_SCOPES)],
     }
@@ -92,7 +92,7 @@ def test_exchange_verify_and_qod_requests_match_open_gateway_contract(tmp_path) 
     assert parse_qs(token_request.content.decode("ascii")) == {
         "grant_type": ["authorization_code"],
         "code": ["authorization-code"],
-        "redirect_uri": ["http://vm.example.test/api/v1/auth/callback"],
+        "redirect_uri": ["http://vm.example.test/api/auth/callback"],
     }
     assert verify_request.headers["authorization"] == "Bearer access-token"
     assert verify_request.headers["x-correlator"] == "correlation-id"
