@@ -169,12 +169,6 @@ def test_build_teknofest_results_maps_runtime_events_to_competition_schema():
             "confidence_score": 0.88,
         },
         {
-            "zaman_saniye": 7.4,
-            "kategori": "nesneler",
-            "etiket": "bilgisayar",
-            "confidence_score": 0.86,
-        },
-        {
             "zaman_saniye": 8.4,
             "kategori": "sofor_eylemi",
             "etiket": "arkaya_bakma",
@@ -552,12 +546,6 @@ def test_build_teknofest_results_collapses_near_duplicate_labels():
             "etiket": "telefonla_konusma",
             "confidence_score": 0.95,
         },
-        {
-            "zaman_saniye": 1.9,
-            "kategori": "sofor_eylemi",
-            "etiket": "telefonla_konusma",
-            "confidence_score": 0.83,
-        },
     ]
 
 
@@ -667,7 +655,62 @@ def test_build_teknofest_results_applies_track_scoped_derived_label_suppression(
 
     assert [(row["zaman_saniye"], row["etiket"]) for row in result["tespitler"]] == [
         (39.4, "teknocan"),
-        (50.0, "teknocan"),
+    ]
+
+
+def test_build_teknofest_results_keeps_same_label_for_distinct_vehicle_tracks():
+    rows = [
+        _base_event(
+            event_id="track-1-phone",
+            track_id="1",
+            ts_ms=1000,
+            derived_labels=["phone_call"],
+            derived_confidences={"phone_call": 0.81},
+        ),
+        _base_event(
+            event_id="track-2-phone",
+            track_id="2",
+            ts_ms=5000,
+            derived_labels=["phone_call"],
+            derived_confidences={"phone_call": 0.88},
+        ),
+    ]
+
+    result = build_teknofest_results(rows, video_id="video_001.mp4")
+
+    assert [(row["zaman_saniye"], row["etiket"]) for row in result["tespitler"]] == [
+        (1.0, "telefonla_konusma"),
+        (5.0, "telefonla_konusma"),
+    ]
+
+
+def test_build_teknofest_results_normalizes_selector_track_prefixes():
+    rows = [
+        _base_event(
+            event_id="core-seatbelt",
+            track_id="7",
+            ts_ms=1000,
+            derived_labels=["seatbelt_violation"],
+            derived_confidences={"seatbelt_violation": 0.70},
+        ),
+        _base_event(
+            event_id="selector-seatbelt",
+            track_id="seatbelt:7",
+            ts_ms=1600,
+            derived_labels=["seatbelt:absent"],
+            derived_confidences={"seatbelt:absent": 0.88},
+        ),
+    ]
+
+    result = build_teknofest_results(rows, video_id="video_001.mp4")
+
+    assert result["tespitler"] == [
+        {
+            "zaman_saniye": 1.0,
+            "kategori": "sofor_eylemi",
+            "etiket": "emniyet_kemeri_ihlali",
+            "confidence_score": 0.88,
+        }
     ]
 
 

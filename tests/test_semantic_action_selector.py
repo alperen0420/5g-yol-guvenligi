@@ -1,11 +1,26 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from pipeline.delivery.semantic_action_selector import (
     SemanticObservation,
+    load_semantic_selector_settings,
+    semantic_selector_settings,
     select_clip_action_events,
     select_head_action_events,
     select_stable_toy_events,
 )
+
+
+def test_runtime_config_exposes_semantic_selector_settings() -> None:
+    config_path = Path(__file__).parents[1] / "configs" / "runtime.yaml"
+
+    settings = load_semantic_selector_settings(config_path)
+
+    assert settings.enabled is True
+    assert settings.batch_size == 64
+    assert settings.thresholds["smoking_strong"] == 0.90
+    assert settings.min_hits["toy"] == 3
 
 
 def _observation(
@@ -82,6 +97,24 @@ def test_clip_action_selector_promotes_separated_water_smoke_and_laptop_episodes
     }
 
 
+def test_clip_action_thresholds_can_be_overridden_without_code_changes() -> None:
+    observations = [
+        _observation(1000, "6", "driver_roi", clip={"water_drinking": 0.50, "normal": 0.20}),
+        _observation(1500, "6", "driver_roi", clip={"water_drinking": 0.80, "normal": 0.02}),
+    ]
+    settings = semantic_selector_settings(
+        {"thresholds": {"water_drinking_strong": 0.90}}
+    )
+
+    events = select_clip_action_events(
+        observations,
+        video_id="video.mp4",
+        settings=settings,
+    )
+
+    assert events == []
+
+
 def test_head_selector_replaces_raw_family_with_yaw_gated_semantic_labels() -> None:
     observations = [
         _observation(1000, "back-turn", "upper_vehicle", action={"looking_back": 0.39}),
@@ -149,7 +182,7 @@ def test_head_selector_replaces_raw_family_with_yaw_gated_semantic_labels() -> N
     ]
 
 
-def test_stable_toy_selector_suppresses_single_hits_and_backfills_confirmation() -> None:
+def test_stable_toy_selector_suppresses_single_hits_and_uses_first_evidence_time() -> None:
     rows = [
         {"track_id": "single", "ts_ms": 1000, "analysis_scope": "detailed", "derived_labels": []},
         {"track_id": "single", "ts_ms": 4200, "analysis_scope": "detailed", "derived_labels": ["cabin:toy"]},
@@ -167,6 +200,6 @@ def test_stable_toy_selector_suppresses_single_hits_and_backfills_confirmation()
 
     selected = [event for event in events if event["derived_labels"]]
     assert [(event["track_id"], event["ts_ms"], event["derived_labels"]) for event in selected] == [
-        ("stable", 2680, ["semantic:cabin:toy"])
+        ("stable", 4680, ["semantic:cabin:toy"])
     ]
     assert sum(bool(event.get("suppress_derived_labels")) for event in events) == 2

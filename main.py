@@ -144,9 +144,11 @@ def run_delivery(
     )
     _log_stage("vehicle_summary_selector", stage_started)
     stage_started = time.monotonic()
-    semantic_action_events = run_semantic_action_selector(
+    semantic_action_events = _run_optional_semantic_action_selector(
+        run_semantic_action_selector,
         input_path=analysis_input_path,
         app_root=ROOT,
+        config_path=config_path,
         run_dir=run_dir,
     )
     _log_stage("semantic_action_selector", stage_started)
@@ -170,6 +172,24 @@ def run_delivery(
 
 def _log_stage(name: str, started_at: float) -> None:
     print(f"stage={name} seconds={time.monotonic() - started_at:.3f}", flush=True)
+
+
+def _run_optional_semantic_action_selector(
+    selector: SemanticActionSelector,
+    **kwargs: Any,
+) -> list[dict[str, Any]]:
+    """Keep the canonical result path available if the optional verifier fails."""
+
+    try:
+        return selector(**kwargs)
+    except Exception as exc:  # noqa: BLE001 - optional semantic evidence must fail closed.
+        print(
+            "semantic_action_selector status=skipped "
+            f"reason={type(exc).__name__}: {exc}",
+            file=sys.stderr,
+            flush=True,
+        )
+        return []
 
 
 def main() -> int:

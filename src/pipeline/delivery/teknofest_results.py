@@ -433,6 +433,8 @@ def _detection(
         "kategori": category,
         "etiket": label,
         "confidence_score": _label_confidence(event, source_label, confidence_field=confidence_field),
+        "_track_id": _physical_track_id(event.get("track_id")),
+        "_source_label": source_label,
     }
     episode_ts_ms = _to_int(event.get("episode_ts_ms"))
     if episode_ts_ms is not None:
@@ -441,22 +443,25 @@ def _detection(
 
 
 def _collapse_detections(rows: list[dict[str, Any]], *, episode_gap_s: float) -> list[dict[str, Any]]:
-    rows_by_label: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    rows_by_track_label: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
     for row in rows:
-        key = (str(row["kategori"]), str(row["etiket"]))
-        rows_by_label.setdefault(key, []).append(row)
+        key = (str(row.get("_track_id", "")), str(row["kategori"]), str(row["etiket"]))
+        rows_by_track_label.setdefault(key, []).append(row)
 
     collapsed: list[dict[str, Any]] = []
-    for label_rows in rows_by_label.values():
+    for label_rows in rows_by_track_label.values():
         episode: list[dict[str, Any]] = []
+        episode_representatives: list[dict[str, Any]] = []
         for row in sorted(label_rows, key=_episode_time_s):
             time_s = _episode_time_s(row)
             if episode and time_s - _episode_time_s(episode[-1]) > episode_gap_s:
-                collapsed.append(_episode_representative(episode))
+                episode_representatives.append(_episode_representative(episode))
                 episode = []
             episode.append(row)
         if episode:
-            collapsed.append(_episode_representative(episode))
+            episode_representatives.append(_episode_representative(episode))
+        if episode_representatives:
+            collapsed.append(_track_label_representative(episode_representatives))
 
     ordered = sorted(
         collapsed,
@@ -464,11 +469,41 @@ def _collapse_detections(rows: list[dict[str, Any]], *, episode_gap_s: float) ->
     )
     for row in ordered:
         row.pop("_episode_zaman_saniye", None)
+        row.pop("_track_id", None)
+        row.pop("_source_label", None)
     return ordered
 
 
 def _episode_time_s(row: dict[str, Any]) -> float:
     return float(row.get("_episode_zaman_saniye", row["zaman_saniye"]))
+
+
+def _physical_track_id(value: Any) -> str:
+    track_id = "" if value is None else str(value)
+    for prefix in ("seatbelt:", "passenger:"):
+        if track_id.startswith(prefix):
+            return track_id[len(prefix) :]
+    return track_id
+
+
+def _track_label_representative(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    semantic_rows = [
+        row for row in rows if str(row.get("_source_label", "")).startswith("semantic:")
+    ]
+    candidates = semantic_rows or rows
+    ordered = sorted(candidates, key=lambda item: float(item["zaman_saniye"]))
+    category = str(ordered[0]["kategori"])
+    if category == "sofor_eylemi":
+        onset = dict(ordered[0])
+        onset["confidence_score"] = max(float(item["confidence_score"]) for item in candidates)
+        return onset
+    return max(
+        candidates,
+        key=lambda item: (
+            float(item["confidence_score"]),
+            -float(item["zaman_saniye"]),
+        ),
+    )
 
 
 def _episode_representative(rows: list[dict[str, Any]]) -> dict[str, Any]:

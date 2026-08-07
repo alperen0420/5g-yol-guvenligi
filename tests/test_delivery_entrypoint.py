@@ -159,6 +159,7 @@ def test_run_delivery_processes_single_official_video(tmp_path: Path) -> None:
             {
                 "input_path": input_path,
                 "app_root": delivery_main.ROOT,
+                "config_path": config_path,
                 "run_dir": work_dir / "video_001",
             },
         ),
@@ -175,6 +176,24 @@ def test_run_delivery_processes_single_official_video(tmp_path: Path) -> None:
         }
     ]
     assert json.loads(output_path.read_text(encoding="utf-8")) == result
+
+
+def test_optional_semantic_selector_failure_is_fail_closed(capsys: pytest.CaptureFixture[str]) -> None:
+    delivery_main = _load_main_module()
+
+    def broken_selector(**_: object) -> list[dict[str, object]]:
+        raise RuntimeError("semantic model unavailable")
+
+    events = delivery_main._run_optional_semantic_action_selector(
+        broken_selector,
+        input_path=Path("video.mp4"),
+        app_root=Path("."),
+        config_path=Path("runtime.yaml"),
+        run_dir=Path("runtime"),
+    )
+
+    assert events == []
+    assert "semantic_action_selector status=skipped" in capsys.readouterr().err
 
 
 def test_run_delivery_maps_seatbelt_selector_event_to_official_violation(tmp_path: Path) -> None:
