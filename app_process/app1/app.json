@@ -1,0 +1,36 @@
+{
+  "expo": {
+    "name": "Trafik YZ",
+    "slug": "trafik-yz",
+    "version": "4.0.0",
+    "scheme": "trafikyz",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#F2F0E9",
+    "android": {
+      "package": "com.trafikyz.mobile",
+      "versionCode": 4,
+      "permissions": [
+        "INTERNET",
+        "ACCESS_NETWORK_STATE",
+        "ACCESS_WIFI_STATE",
+        "CHANGE_NETWORK_STATE"
+      ],
+      "allowBackup": false,
+      "edgeToEdgeEnabled": true,
+      "softwareKeyboardLayoutMode": "resize",
+      "adaptiveIcon": {
+        "backgroundColor": "#EAF1FF",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": ["./plugins/withTrafikYzFinal.cjs"]
+  }
+}

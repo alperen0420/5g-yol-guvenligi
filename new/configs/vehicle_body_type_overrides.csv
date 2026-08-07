@@ -1,0 +1,242 @@
+make,model,body_type
+Am,General Hmmvw,suv
+Amc,Hornet,sedan
+Aston Martin,DBS,coupe
+Audi,80,sedan
+Audi,A3,hatchback
+Audi,A7,hatchback
+Audi,S3,hatchback
+BMW,i3,hatchback
+Blakely,Bearcat,roadster
+Bmw,323I,sedan
+Bmw,325E,sedan
+Bmw,335I,sedan
+Bmw,525Xi,sedan
+Bmw,528I,sedan
+Bmw,538I,sedan
+Bmw,5Series,sedan
+Bmw,640I,coupe
+Bmw,730I,sedan
+Bmw,735I,sedan
+Bmw,E39,sedan
+Bmw,E53,suv
+Bmw,E93,convertible
+Buick,Grandnational,coupe
+Buick,Reatta,coupe
+Buick,Roadmaster,sedan
+Buick,Super,sedan
+Buick,T Type,coupe
+Cadillac,Brougham,sedan
+Cadillac,Calais,sedan
+Cadillac,XTS,sedan
+Chevrolet,3600,pickup
+Chevrolet,Astor,van
+Chevrolet,Astro,van
+Chevrolet,Aveo,hatchback
+Chevrolet,Bonanza,pickup
+Chevrolet,C60,truck
+Chevrolet,Cavalier,sedan
+Chevrolet,Chevette,hatchback
+Chevrolet,Colorado,pickup
+Chevrolet,Fleetmaster,sedan
+Chevrolet,Fleetside,pickup
+Chevrolet,G10,van
+Chevrolet,G20,van
+Chevrolet,Kodiak,truck
+Chevrolet,Nomad,wagon
+Chevrolet,Styleline,sedan
+Chevrolet,V10,pickup
+Chrysler,Windsor,sedan
+Citroen,Ds5,hatchback
+Daihatsu,Rocky,suv
+Daihatsu,Yrv,hatchback
+Datsun,260Z,coupe
+Datsun,Nissan,pickup
+Dodge,Aspen,sedan
+Dodge,Daytona,coupe
+Dodge,Demon,coupe
+Dodge,Magnum,wagon
+Dodge,Polara,sedan
+Dodge,Rumble Bee,pickup
+Dodge,Spirit,sedan
+Dodge,Stratus,sedan
+Dodge,W250,pickup
+FIAT,500 Abarth,hatchback
+Ferrari,Daytona,coupe
+Ferrari,GTC4Lusso,wagon
+Ferrari,Gtm,coupe
+Ferrari,Testarossa,coupe
+Fiat,Doblo,van
+Ford,Anglia,sedan
+Ford,Courier,pickup
+Ford,Edge,suv
+Ford,Escort,sedan
+Ford,Festiva,hatchback
+Ford,Granada,sedan
+Ford,Lincoln,sedan
+Ford,Pinto,hatchback
+Ford,Rat Rod,roadster
+Ford,T,roadster
+Ford,Woody,wagon
+Gmc,C1500,pickup
+Gmc,C2500,pickup
+Gmc,C4500,truck
+Gmc,C5500,truck
+Gmc,Topkick,truck
+Honda,Beat,roadster
+Honda,City,sedan
+Honda,Crosstour,hatchback
+Honda,Jazz,hatchback
+Honda,Prelude,coupe
+Hyundai,Veracruz,suv
+Infiniti,Fx50S,suv
+Infiniti,J30,sedan
+Infiniti,M30,coupe
+Infiniti,M35,sedan
+Infiniti,Qx30,suv
+Isuzu,Hombre,pickup
+Jaguar,XK XKR,coupe
+Jaguar,Xj,sedan
+Jeep,Commander,suv
+Jeep,Gladiator,pickup
+Jeep,J8,suv
+Kia,Ceed,hatchback
+Kia,K900,sedan
+Kia,Niro,suv
+Kia,Sedona,minivan
+Lamborghini,Aventador,coupe
+Land Rover,Defender,suv
+Landrover,Defender,suv
+Lexus,Es350,sedan
+Lexus,Gx450,suv
+Lexus,Gx470,suv
+Lexus,Is350,sedan
+Lexus,Rx350,suv
+Lincoln,Aviator,suv
+Lincoln,Blackwood,pickup
+Lincoln,Mark Iii,coupe
+Lotus,Elise,roadster
+Lotus,Esprit,coupe
+Maserati,Biturbo,coupe
+Mazda,CX-3,suv
+Mazda,Protege,sedan
+Mazda,Rx8,coupe
+Mazda,Speed3,hatchback
+Mazda,Tribute,suv
+McLaren,720S,coupe
+Mercedes,Benz 190,sedan
+Mercedes,Benz 190D,sedan
+Mercedes,Benz 220D,sedan
+Mercedes,Benz B200,hatchback
+Mercedes,Benz B200T,hatchback
+Mercedes,Benz C32,sedan
+Mercedes,Benz C55,sedan
+Mercedes,Benz Cd300,coupe
+Mercedes,Benz Cl600,coupe
+Mercedes,Benz Cla250,sedan
+Mercedes,Benz Clk240,coupe
+Mercedes,Benz E190,sedan
+Mercedes,Benz E55,sedan
+Mercedes,Benz E550,sedan
+Mercedes,Benz E63,sedan
+Mercedes,Benz Gl320,suv
+Mercedes,Benz Gl350,suv
+Mercedes,Benz Gla45,suv
+Mercedes,Benz Ht350,sedan
+Mercedes,Benz Ml55,suv
+Mercedes,Benz R500,minivan
+Mercedes,Benz S350,sedan
+Mercedes,Benz S55,sedan
+Mercedes,Benz S65,sedan
+Mercedes,Benz Sd300,sedan
+Mercedes,Benz Sdl300,sedan
+Mercedes,Benz Se280,sedan
+Mercedes,Benz Se380,sedan
+Mercedes,Benz Se400,sedan
+Mercedes,Benz Sel600,sedan
+Mercedes,Benz Sl55,roadster
+Mercedes,Benz Slc450,coupe
+Mercedes,Benz Td300,wagon
+Mercedes-Benz,CLA Class,sedan
+Mercedes-Benz,CLS Class,sedan
+Mercedes-Benz,EQC,suv
+Mercury,Comet,sedan
+Mercury,Cyclone,coupe
+Mercury,Marauder,sedan
+Mercury,Mystique,sedan
+Mercury,Parklane,sedan
+Mg,Mgb,roadster
+Mg,Mgb Mk5,roadster
+Mini,Austin,hatchback
+Mitsubishi,Chariot,minivan
+Mitsubishi,Lancer,sedan
+Mitsubishi,Raider,pickup
+Mitsubishi,Starion,coupe
+Nissan,240Sx,coupe
+Nissan,300Zx,coupe
+Nissan,350Z,coupe
+Nissan,Cima,sedan
+Nissan,Leaf,hatchback
+Oldsmobile,Starfire,coupe
+Oldsmobile,Toronado,coupe
+Opel,Gt,coupe
+Opel,Kadett,sedan
+Packard,Super8,sedan
+Plymouth,Belvedere,sedan
+Plymouth,Breeze,sedan
+Plymouth,Cranbrook,sedan
+Plymouth,Prowler,roadster
+Plymouth,Savoy,sedan
+Polaris,Slingshot,motorcycle
+Pontiac,Chieftain,sedan
+Pontiac,G39,hatchback
+Pontiac,Grandville,sedan
+Pontiac,Parisienne,sedan
+Pontiac,Starchief,sedan
+Pontiac,Tempest,sedan
+Pontiac,Ventura,sedan
+Porsche,924,coupe
+Porsche,930,coupe
+Porsche,997,coupe
+Renault,Captur,suv
+Rolls-Royce,Dawn,convertible
+Rollsroyce,Corniche,convertible
+Rollsroyce,Silvershadow,sedan
+Rollsroyce,Silverspur,sedan
+Saab,9-6,sedan
+Saturn,Ion,sedan
+Saturn,L100,sedan
+Saturn,L300,sedan
+Saturn,Lw200,wagon
+Saturn,Sc2,coupe
+Studebaker,Champion,sedan
+Studebaker,Commander,sedan
+Subaru,Baja,pickup
+Subaru,Brat,pickup
+Subaru,Impreza,sedan
+Sunbeam,Rapier,coupe
+Suzuki,Equator,pickup
+Suzuki,Sidekick,suv
+Tesla,Model X,suv
+Tesla,Model Y,suv
+Tesla,S,sedan
+Toyota,Aristo,sedan
+Toyota,Fj40,suv
+Toyota,Fortuner,suv
+Toyota,Hiace,van
+Toyota,Solara Convertable,convertible
+Toyota,Tercel,sedan
+Triumph,Vitesse,sedan
+Volkswagen,Fox,sedan
+Volkswagen,Scirocco,coupe
+Volvo,142,sedan
+Volvo,242,sedan
+Volvo,245,wagon
+Volvo,540,truck
+Volvo,670,truck
+Volvo,780,truck
+Volvo,940,sedan
+Volvo,Pv444,sedan
+Volvo,Xc90,suv
+Willys,Cj2A,suv
+Willys,Cj3B,suv

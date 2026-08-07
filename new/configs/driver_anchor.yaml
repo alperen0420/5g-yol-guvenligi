@@ -1,0 +1,23 @@
+{
+  "version": "v0.1.0",
+  "task": "driver_anchor",
+  "classes": ["driver_head", "front_passenger_head"],
+  "model": {
+    "architecture": "yolo",
+    "variant": "yolov8n",
+    "input_size": 640,
+    "confidence_threshold": 0.25,
+    "iou_threshold": 0.45
+  },
+  "training": {
+    "epochs": 40,
+    "batch_size": 16,
+    "image_size": 640,
+    "device": "cuda",
+    "optimizer": "auto",
+    "patience": 8
+  },
+  "artifacts": {
+    "output_dir": "artifacts/models/driver_anchor_detector/v0.1.0"
+  }
+}

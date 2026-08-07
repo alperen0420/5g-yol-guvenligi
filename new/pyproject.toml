@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=80", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "5g-yol-guvenligi"
+version = "1.0.0"
+description = "Tek videolu yapay zeka destekli yol guvenligi inference hatti"
+requires-python = ">=3.11"
+
+[project.optional-dependencies]
+backend = [
+    "fastapi==0.141.1",
+    "httpx==0.28.1",
+    "python-multipart==0.0.32",
+    "uvicorn==0.52.0",
+]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-ra"

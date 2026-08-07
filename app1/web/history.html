@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="tr" data-page="history">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <title>AI Sonucu · Trafik YZ</title>
+    <meta name="theme-color" content="#161a18" />
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="final.css" />
+  </head>
+  <body>
+    <div class="app-shell final-shell">
+      <header class="topbar final-topbar">
+        <div class="topbar-row">
+          <div>
+            <p class="eyebrow"><span class="brand-mark">◇</span><span>Trafik YZ</span></p>
+            <h1 class="page-title">AI Sonucu</h1>
+          </div>
+          <div class="status-cluster final-status-cluster">
+            <span class="status-pill neutral" data-result-header-status><i></i>Bekliyor</span>
+            <button class="icon-button" id="refreshResultButton" type="button" aria-label="AI sonucunu yenile">
+              <span class="material-symbols-outlined">refresh</span>
+            </button>
+            <button class="icon-button theme-toggle" id="themeToggle" type="button" aria-label="Gece modunu değiştir">
+              <span class="material-symbols-outlined">dark_mode</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main class="content result-layout">
+        <section class="card result-state-card" id="resultEmptyState">
+          <div class="result-state-icon neutral"><span class="material-symbols-outlined">hourglass_empty</span></div>
+          <p class="section-kicker">06 · results.json</p>
+          <h2>Henüz AI sonucu yok</h2>
+          <p>Önce Akış ekranında bağlantı, mobil kayıt ve güvenli aktarım adımlarını tamamla.</p>
+          <a class="primary-button" href="home.html">Akışa dön</a>
+        </section>
+
+        <section class="card result-state-card" id="resultProcessingState" hidden>
+          <div class="result-state-icon primary processing"><span class="material-symbols-outlined">neurology</span></div>
+          <p class="section-kicker">AI işi çalışıyor</p>
+          <h2>Video işleniyor</h2>
+          <p data-result-processing-copy>Backend, video.mp4 dosyasını final Docker imajına aktardı.</p>
+          <div class="job-progress visible-progress">
+            <div class="job-progress-header"><span>Inference</span><strong data-result-progress>%0</strong></div>
+            <div class="job-progress-track"><i data-result-progress-bar></i></div>
+          </div>
+          <dl class="final-definition-list compact-definitions">
+            <div><dt>Job ID</dt><dd data-result-job-id>—</dd></div>
+            <div><dt>Süre sınırı</dt><dd>10 dakika</dd></div>
+          </dl>
+        </section>
+
+        <section class="card result-state-card error-state" id="resultErrorState" hidden>
+          <div class="result-state-icon danger"><span class="material-symbols-outlined">error</span></div>
+          <p class="section-kicker">Inference başarısız</p>
+          <h2>Sonuç alınamadı</h2>
+          <p data-result-error-copy>Backend veya AI işi hata verdi.</p>
+          <div class="action-row result-state-actions">
+            <button class="primary-button" id="retryResultButton" type="button">Tekrar sorgula</button>
+            <a class="secondary-button" href="settings.html">İzleri aç</a>
+          </div>
+        </section>
+
+        <div id="resultContent" class="result-content" hidden>
+          <section class="result-hero">
+            <div>
+              <p class="section-kicker light-kicker">EXECUTION COMPLETED</p>
+              <h2>results.json hazır</h2>
+              <p>Standart final şeması doğrulandı ve mobil uygulamada gösteriliyor.</p>
+            </div>
+            <span class="result-success-mark"><span class="material-symbols-outlined">check</span></span>
+          </section>
+
+          <section class="result-summary-grid" aria-label="AI sonuç özeti">
+            <article class="summary-card final-summary-card">
+              <span class="summary-icon primary material-symbols-outlined">format_list_numbered</span>
+              <span>Toplam tespit</span>
+              <strong data-total-detections>0</strong>
+              <small data-result-time-range>—</small>
+            </article>
+            <article class="summary-card final-summary-card">
+              <span class="summary-icon danger material-symbols-outlined">steering_wheel_heat</span>
+              <span>Sürücü eylemi</span>
+              <strong data-driver-count>0</strong>
+              <small>sofor_eylemi</small>
+            </article>
+            <article class="summary-card final-summary-card">
+              <span class="summary-icon success material-symbols-outlined">groups</span>
+              <span>Yolcu kaydı</span>
+              <strong data-passenger-count>0</strong>
+              <small>yolcular</small>
+            </article>
+            <article class="summary-card final-summary-card">
+              <span class="summary-icon primary material-symbols-outlined">category</span>
+              <span>Nesne kaydı</span>
+              <strong data-object-count>0</strong>
+              <small data-unique-label-count>0 farklı etiket</small>
+            </article>
+          </section>
+
+          <div class="result-main-grid">
+            <div class="result-main-column">
+              <section class="card vehicle-result-card">
+                <div class="section-header compact-header">
+                  <div>
+                    <p class="section-kicker">Araç bilgisi</p>
+                    <h2 class="section-title">Tespit edilen araç</h2>
+                  </div>
+                  <span class="badge success" data-vehicle-confidence>%0 güven</span>
+                </div>
+                <div class="vehicle-visual">
+                  <div class="vehicle-silhouette" aria-hidden="true"><span class="material-symbols-outlined">directions_car</span></div>
+                  <div class="plate-shell final-plate-shell">
+                    <div class="plate-country">TR</div>
+                    <div class="plate-number" data-vehicle-plate>—</div>
+                  </div>
+                </div>
+                <dl class="final-definition-list vehicle-definitions">
+                  <div><dt>Tip</dt><dd data-vehicle-type>—</dd></div>
+                  <div><dt>Renk</dt><dd data-vehicle-color>—</dd></div>
+                  <div><dt>Video</dt><dd data-result-video-id>—</dd></div>
+                </dl>
+              </section>
+
+              <section class="card detections-card">
+                <div class="section-header result-list-header">
+                  <div>
+                    <p class="section-kicker">Zaman çizelgesi</p>
+                    <h2 class="section-title">Tespitler</h2>
+                  </div>
+                  <span class="badge neutral" data-visible-detection-count>0 kayıt</span>
+                </div>
+
+                <div class="result-filters" role="group" aria-label="Tespit kategorisi filtresi">
+                  <button class="filter-chip active" type="button" data-result-filter="all">Tümü</button>
+                  <button class="filter-chip" type="button" data-result-filter="sofor_eylemi">Sürücü</button>
+                  <button class="filter-chip" type="button" data-result-filter="yolcular">Yolcular</button>
+                  <button class="filter-chip" type="button" data-result-filter="nesneler">Nesneler</button>
+                </div>
+
+                <ol class="detection-timeline" id="detectionTimeline" aria-live="polite"></ol>
+              </section>
+            </div>
+
+            <aside class="result-side-column">
+              <section class="card schema-card">
+                <div class="section-header compact-header">
+                  <div>
+                    <p class="section-kicker">Şema kontrolü</p>
+                    <h2 class="section-title">Final formatı</h2>
+                  </div>
+                  <span class="badge success">Geçerli</span>
+                </div>
+                <div class="schema-check-list">
+                  <div><span class="material-symbols-outlined">check_circle</span><div><strong>arac_bilgisi</strong><small>tip · plaka · renk · confidence_score</small></div></div>
+                  <div><span class="material-symbols-outlined">check_circle</span><div><strong>tespitler[]</strong><small>zaman_saniye · kategori · etiket · confidence_score</small></div></div>
+                  <div><span class="material-symbols-outlined">check_circle</span><div><strong>Benzersiz UI kimliği</strong><small>Aynı zaman damgasındaki olaylar korunur.</small></div></div>
+                </div>
+              </section>
+
+              <section class="card raw-json-card">
+                <div class="section-header compact-header">
+                  <div>
+                    <p class="section-kicker">Ham çıktı</p>
+                    <h2 class="section-title">results.json</h2>
+                  </div>
+                  <div class="mini-actions">
+                    <button class="icon-button" id="copyJsonButton" type="button" aria-label="JSON'u kopyala"><span class="material-symbols-outlined">content_copy</span></button>
+                    <button class="icon-button" id="downloadJsonButton" type="button" aria-label="JSON'u indir"><span class="material-symbols-outlined">download</span></button>
+                  </div>
+                </div>
+                <pre class="raw-json" id="rawJsonOutput">{}</pre>
+              </section>
+            </aside>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <nav class="bottom-nav" aria-label="Alt gezinme">
+      <a class="nav-item" href="home.html">
+        <span class="material-symbols-outlined">route</span>
+        <span>Akış</span>
+      </a>
+      <a class="nav-item active" href="history.html" aria-current="page">
+        <span class="material-symbols-outlined">analytics</span>
+        <span>AI Sonucu</span>
+      </a>
+      <a class="nav-item" href="settings.html">
+        <span class="material-symbols-outlined">receipt_long</span>
+        <span>İzler</span>
+      </a>
+    </nav>
+
+    <div class="toast" id="toast" role="status" aria-live="polite">
+      <div class="toast-title">Durum güncellendi</div>
+      <div class="toast-copy">AI sonucu burada bildirilir.</div>
+    </div>
+
+    <script src="runtime-config.js"></script>
+    <script type="module" src="js/app.js"></script>
+  </body>
+</html>

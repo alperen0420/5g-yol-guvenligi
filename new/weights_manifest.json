@@ -1,0 +1,137 @@
+{
+  "hf_repo": "5g-guvenlik/5g-yol-guvenligi",
+  "files": [
+    {
+      "dest": "yolov8s.pt",
+      "repo_path": "weights/yolov8s.pt",
+      "bytes": 22588772,
+      "sha256": "1f47a78bf100391c2a140b7ac73a1caae18c32779be7d310658112f7ac9aa78a"
+    },
+    {
+      "dest": "yolov8s-world.pt",
+      "repo_path": "weights/yolov8s-world.pt",
+      "bytes": 27169314,
+      "sha256": "095f5266bb9b654bd5ad9e21e9cdeda78e0f2c8460f5d652eaf04bab7ee251cf"
+    },
+    {
+      "dest": "artifacts/models/plate_detector/ready/license_plate_yolov11s_morsetechlab.pt",
+      "repo_path": "weights/artifacts/models/plate_detector/ready/license_plate_yolov11s_morsetechlab.pt",
+      "bytes": 19173715,
+      "sha256": "95e50c25ab7066dd0ca5aec18fa80349676db08697780d1149576461174d2381"
+    },
+    {
+      "dest": "artifacts/models/driver_anchor/insightface/models/buffalo_l/det_10g.onnx",
+      "repo_path": "weights/artifacts/models/driver_anchor/insightface/models/buffalo_l/det_10g.onnx",
+      "bytes": 16923827,
+      "sha256": "5838f7fe053675b1c7a08b633df49e7af5495cee0493c7dcf6697200b85b5b91"
+    },
+    {
+      "dest": "artifacts/models/driver_anchor/yolo_face/yolov10l-face/model.pt",
+      "repo_path": "weights/artifacts/models/driver_anchor/yolo_face/yolov10l-face/model.pt",
+      "bytes": 52169709,
+      "sha256": "b72572fa11e51397832aa7d8ce92dd5185194a6e4feae13232d056c742168fc4"
+    },
+    {
+      "dest": "artifacts/models/phone_detector/ultralytics/yolo26m.pt",
+      "repo_path": "weights/artifacts/models/phone_detector/ultralytics/yolo26m.pt",
+      "bytes": 44255705,
+      "sha256": "401cea9ab23ad19246ff7744859816bc599f350e93c9dd30367b6f0a0745d0b7"
+    },
+    {
+      "dest": "artifacts/models/pose/yolo11n-pose.pt",
+      "repo_path": "weights/artifacts/models/pose/yolo11n-pose.pt",
+      "bytes": 6255593,
+      "sha256": "869e83fcdffdc7371fa4e34cd8e51c838cc729571d1635e5141e3075e9319dc0"
+    },
+    {
+      "dest": "artifacts/models/cigarette_detector/local/cigarette_full_clean_gpu_best.pt",
+      "repo_path": "weights/artifacts/models/cigarette_detector/local/cigarette_full_clean_gpu_best.pt",
+      "bytes": 22518442,
+      "sha256": "4208bc3931dedade1213fa779308fe9a96f2e11134c4448e62cdb9795322b5ac"
+    },
+    {
+      "dest": "artifacts/models/fatigue/mediapipe/face_landmarker.task",
+      "repo_path": "weights/artifacts/models/fatigue/mediapipe/face_landmarker.task",
+      "bytes": 3758596,
+      "sha256": "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
+    },
+    {
+      "dest": "artifacts/models/driver_action_classifier/statefarm_mobilenetv3_small/best.pth",
+      "repo_path": "weights/artifacts/models/driver_action_classifier/statefarm_mobilenetv3_small/best.pth",
+      "bytes": 6221353,
+      "sha256": "5f2b62942d20120688f4d849ef7176def17dac1a7d80b9d2852be094e975d892"
+    },
+    {
+      "dest": "artifacts/models/vehicle_color_classifier/yolov8n_cls_v1/best.pt",
+      "repo_path": "weights/artifacts/models/vehicle_color_classifier/yolov8n_cls_v1/best.pt",
+      "bytes": 2997960,
+      "sha256": "dc7efe703d1e1a987c2ad25857b8d637b2074cbc3aad60376468e3e838d3f663"
+    },
+    {
+      "dest": "artifacts/models/vehicle_type_classifier/jordo23/vehicle_classifier.pth",
+      "repo_path": "weights/artifacts/models/vehicle_type_classifier/jordo23/vehicle_classifier.pth",
+      "bytes": 135433107,
+      "sha256": "99e73cd7591a6c3ecad07b50515af50759fa95e5833fa7ddb066f716ab229b76"
+    },
+    {
+      "dest": "artifacts/models/vehicle_type_classifier/jordo23/class_mapping.csv",
+      "repo_path": "weights/artifacts/models/vehicle_type_classifier/jordo23/class_mapping.csv",
+      "bytes": 354057,
+      "sha256": "590ea5b36eba57bec388aacd03dfc5cc489b41bc85f24b89f5411e2ac59e6086"
+    },
+    {
+      "dest": "artifacts/models/ocr/paddle/ch_PP-OCRv5_server_det.onnx",
+      "repo_path": "weights/artifacts/models/ocr/paddle/ch_PP-OCRv5_server_det.onnx",
+      "bytes": 88118768,
+      "sha256": "0f8846b1d4bba223a2a2f9d9b44022fbc22cc019051a602b41a7fda9667e4cad"
+    },
+    {
+      "dest": "artifacts/models/ocr/paddle/ch_PP-OCRv5_rec_server_infer.onnx",
+      "repo_path": "weights/artifacts/models/ocr/paddle/ch_PP-OCRv5_rec_server_infer.onnx",
+      "bytes": 84577022,
+      "sha256": "e09385400eaaaef34ceff54aeb7c4f0f1fe014c27fa8b9905d4709b65746562a"
+    },
+    {
+      "dest": "artifacts/models/ocr/paddle/ppocrv5_dict.txt",
+      "repo_path": "weights/artifacts/models/ocr/paddle/ppocrv5_dict.txt",
+      "bytes": 74012,
+      "sha256": "d1979e9f794c464c0d2e0b70a7fe14dd978e9dc644c0e71f14158cdf8342af1b"
+    },
+    {
+      "dest": "artifacts/models/face_orientation/6DRepNet_300W_LP_AFLW2000.pth",
+      "repo_path": "weights/artifacts/models/face_orientation/6DRepNet_300W_LP_AFLW2000.pth",
+      "bytes": 157315191,
+      "sha256": "9bdcd0e072df0d21e92288b40ea1d1b3cf7173c44728ab9c45c4d673f361e018"
+    },
+    {
+      "dest": "artifacts/models/weather_classifier/open_road_weather_v1/best.pt",
+      "repo_path": "weights/artifacts/models/weather_classifier/open_road_weather_v1/best.pt",
+      "bytes": 2966088,
+      "sha256": "6e068ab030d0fef47201d11aea262b50dac09fa602e55fcdb133618bfe715cb4"
+    },
+    {
+      "dest": "artifacts/models/seatbelt_classifier/combined_yolov8n_cls/best.pt",
+      "repo_path": "weights/artifacts/models/seatbelt_classifier/combined_yolov8n_cls/best.pt",
+      "bytes": 2964360,
+      "sha256": "04f10a22f113a77f2b40f2d08d2f1b05ecc206fbf7c7b4df5a0a15d186608209"
+    },
+    {
+      "dest": "artifacts/models/seatbelt_selector/public40_selector_v1/models/seatbelt_classifier/public_yolov8n_cls_40/best.pt",
+      "repo_path": "weights/artifacts/models/seatbelt_selector/public40_selector_v1/models/seatbelt_classifier/public_yolov8n_cls_40/best.pt",
+      "bytes": 2963208,
+      "sha256": "706718397a35126b2f96c54b5b42fabe0dafd696662a5510314ad40cb72571b8"
+    },
+    {
+      "dest": "artifacts/models/super_resolution/realesr-general-x4v3.pth",
+      "repo_path": "weights/artifacts/models/super_resolution/realesr-general-x4v3.pth",
+      "bytes": 4885111,
+      "sha256": "8dc7edb9ac80ccdc30c3a5dca6616509367f05fbc184ad95b731f05bece96292"
+    },
+    {
+      "dest": "{CLIP_CACHE}/ViT-B-32.pt",
+      "repo_path": "weights/clip/ViT-B-32.pt",
+      "bytes": 353976522,
+      "sha256": "40d365715913c9da98579312b702a82c18be219cc2a73407c4526f58eba950af"
+    }
+  ]
+}
