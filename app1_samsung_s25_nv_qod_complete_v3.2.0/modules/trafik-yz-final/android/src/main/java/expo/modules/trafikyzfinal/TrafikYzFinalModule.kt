@@ -1,5 +1,6 @@
 package expo.modules.trafikyzfinal
 
+import android.webkit.CookieManager
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -99,6 +100,25 @@ class TrafikYzFinalModule : Module() {
       ioExecutor.execute {
         resolve(promise) {
           cellular.acquireAndBind(options.timeoutMs.toLong().coerceIn(5_000L, 30_000L))
+        }
+      }
+    }
+
+    AsyncFunction("clearAuthCookies") { promise: Promise ->
+      val activity = appContext.currentActivity
+      if (activity == null) {
+        promise.reject("ACTIVITY_UNAVAILABLE", "Doğrulama oturumu temizlenemedi.", null)
+      } else {
+        activity.runOnUiThread {
+          try {
+            val cookieManager = CookieManager.getInstance()
+            cookieManager.removeAllCookies { removed ->
+              cookieManager.flush()
+              promise.resolve(mapOf("cleared" to removed))
+            }
+          } catch (error: Exception) {
+            promise.reject("AUTH_COOKIE_CLEAR_FAILED", "Eski doğrulama oturumu temizlenemedi.", error)
+          }
         }
       }
     }

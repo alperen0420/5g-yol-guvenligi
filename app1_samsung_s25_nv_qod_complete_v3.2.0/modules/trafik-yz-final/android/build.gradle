@@ -8,6 +8,9 @@ version = '1.0.0'
 
 android {
   namespace "expo.modules.trafikyzfinal"
+  defaultConfig {
+    versionName "1.0.0"
+  }
 }
 
 dependencies {

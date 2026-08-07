@@ -12,16 +12,12 @@ const qodFallbackBuild = process.argv.includes('--qod-fallback');
 const prototypeReleaseBuild = process.argv.includes('--prototype') || qodFallbackBuild;
 const signedReleaseBuild = process.argv.includes('--signed');
 
-if (qodFallbackBuild) {
-  process.env.EXPO_PUBLIC_TRAFIK_YZ_MODE = 'prototype';
-  process.env.EXPO_PUBLIC_PROTOTYPE_QOD_RESULT = 'failure';
-} else if (prototypeReleaseBuild) {
-  process.env.EXPO_PUBLIC_TRAFIK_YZ_MODE = 'prototype';
-} else {
-  process.env.EXPO_PUBLIC_TRAFIK_YZ_MODE = 'live';
+if (prototypeReleaseBuild) {
+  throw new Error('Mock/prototype APK üretimi kapalıdır; yalnız canlı release oluşturulabilir.');
 }
+process.env.EXPO_PUBLIC_TRAFIK_YZ_MODE = 'live';
 
-const configuredMode = process.env.EXPO_PUBLIC_TRAFIK_YZ_MODE === 'live' ? 'final' : 'prototype';
+const configuredMode = 'final';
 
 if (configuredMode === 'final') {
   const apiBase = process.env.EXPO_PUBLIC_API_BASE?.trim();
@@ -73,6 +69,7 @@ function run(command, args, cwd = projectRoot) {
     const child = spawn(command, args, {
       cwd,
       env: { ...process.env, CI: '1' },
+      shell: process.platform === 'win32',
       stdio: 'inherit',
     });
     child.on('error', reject);

@@ -286,8 +286,13 @@ export function AppScreen() {
 
   function handleAuthCallback(url: string): boolean {
     if (!url.toLowerCase().startsWith('trafikyz://auth/callback') || !appUrl) return false;
+    const incomingUrl = new URL(url);
     const callbackUrl = new URL(appUrl);
     callbackUrl.searchParams.set('auth', 'callback');
+    ['ticket', 'reason', 'verified'].forEach((key) => {
+      const value = incomingUrl.searchParams.get(key);
+      if (value) callbackUrl.searchParams.set(key, value);
+    });
     showTransition('home.html');
     setTimeout(() => {
       webViewRef.current?.injectJavaScript(

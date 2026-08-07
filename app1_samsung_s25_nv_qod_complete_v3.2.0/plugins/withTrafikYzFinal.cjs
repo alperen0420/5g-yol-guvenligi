@@ -36,6 +36,14 @@ function withPackagedWebAssets(config) {
       fs.rmSync(destination, { force: true, recursive: true });
       fs.mkdirSync(destination, { recursive: true });
       fs.cpSync(source, destination, { recursive: true });
+      [
+        path.join('assets', 'faz2_gt.json'),
+        path.join('assets', 'road-demo.mp4'),
+        path.join('js', 'services', 'mock-final-service.js'),
+        path.join('js', 'services', 'prototype-final-service.js'),
+      ].forEach((relativePath) => {
+        fs.rmSync(path.join(destination, relativePath), { force: true });
+      });
       return result;
     },
   ]);

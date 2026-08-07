@@ -2,7 +2,7 @@
   "expo": {
     "name": "Trafik YZ",
     "slug": "trafik-yz",
-    "version": "1.2.0",
+    "version": "3.2.2",
     "scheme": "trafikyz",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -13,7 +13,7 @@
     },
     "android": {
       "package": "com.trafikyz.mobile",
-      "versionCode": 3,
+      "versionCode": 5,
       "permissions": [
         "INTERNET",
         "ACCESS_NETWORK_STATE",

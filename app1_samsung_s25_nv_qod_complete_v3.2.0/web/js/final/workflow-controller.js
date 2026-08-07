@@ -207,6 +207,7 @@ export class WorkflowController {
   async restoreLiveSession() {
     const params = new URLSearchParams(window.location.search);
     const callbackExpected = params.get("auth") === "callback";
+    const callbackReason = params.get("reason") || params.get("error") || "not_verified";
     const hadClientSession = this.state.verification.status === VerificationStatus.VERIFIED
       || this.state.verification.status === VerificationStatus.PENDING;
 
@@ -239,9 +240,20 @@ export class WorkflowController {
           });
         }
       } else if (callbackExpected || hadClientSession) {
+        const callbackMessage = callbackExpected
+          ? `Open Gateway callback sonucu: ${callbackReason} · ${maskMsisdn(this.state.verification.msisdn)}`
+          : "Doğrulanmış backend oturumu sona erdi.";
         this.dispatch({
           type: WorkflowAction.VERIFICATION_FAILURE,
           error: callbackExpected ? "Open Gateway doğrulaması başarısız oldu." : "Doğrulanmış backend oturumu sona erdi."
+        });
+        this.addTrace({
+          stage: "verification",
+          event: "Number Verification callback reddedildi",
+          message: callbackMessage,
+          tone: "danger",
+          endpoint: "GET /api/auth/callback",
+          httpStatus: callbackReason === "not_verified" ? 200 : null
         });
       }
     } catch (error) {
@@ -259,7 +271,7 @@ export class WorkflowController {
     } finally {
       if (callbackExpected) {
         const cleanUrl = new URL(window.location.href);
-        ["auth", "verified", "error"].forEach((key) => cleanUrl.searchParams.delete(key));
+        ["auth", "verified", "error", "reason", "ticket"].forEach((key) => cleanUrl.searchParams.delete(key));
         window.history.replaceState({}, document.title, `${cleanUrl.pathname}${cleanUrl.search}${cleanUrl.hash}`);
       }
     }
@@ -275,7 +287,7 @@ export class WorkflowController {
       event: "Number Verification başlatıldı",
       message: "OIDC Authorization Code akışı hücresel ağ üzerinden başlatılıyor.",
       tone: "primary",
-      endpoint: "POST /api/auth/number-verification"
+      endpoint: "POST /api/v1/auth/start"
     });
 
     try {
@@ -332,7 +344,7 @@ export class WorkflowController {
         event: "Number Verification hatası",
         message,
         tone: "danger",
-        endpoint: "POST /api/auth/number-verification",
+        endpoint: "POST /api/v1/auth/start",
         httpStatus: error.status || null
       });
       return this.state;
@@ -426,7 +438,7 @@ export class WorkflowController {
       event: "Oturum süresi doldu · otomatik yeniden doğrulama",
       message: "Number Verification yeniden çalışacak; ardından QoD yalnız bir kez tekrar denenecek.",
       tone: "warning",
-      endpoint: "POST /api/auth/number-verification",
+      endpoint: "POST /api/v1/auth/start",
       httpStatus: 401
     });
 

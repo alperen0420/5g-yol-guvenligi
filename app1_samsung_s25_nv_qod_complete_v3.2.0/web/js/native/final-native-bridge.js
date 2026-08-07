@@ -96,6 +96,7 @@ export function nativeRequest(command, payload = {}, options = {}) {
 
 export const NativeCommand = Object.freeze({
   ACQUIRE_CELLULAR_NETWORK: "ACQUIRE_CELLULAR_NETWORK",
+  CLEAR_AUTH_COOKIES: "CLEAR_AUTH_COOKIES",
   CLEANUP_RUN: "CLEANUP_RUN",
   RESOLVE_HLS_VARIANT: "RESOLVE_HLS_VARIANT",
   RECORD_HLS: "RECORD_HLS",

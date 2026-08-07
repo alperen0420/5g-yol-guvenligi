@@ -1,4 +1,4 @@
-export const FINAL_TEST_MSISDN = "+905390000020";
+export const FINAL_TEST_MSISDN = "+905360303685";
 
 export function normalizeMsisdn(value) {
   const compact = String(value || "").replace(/[^\d+]/g, "");

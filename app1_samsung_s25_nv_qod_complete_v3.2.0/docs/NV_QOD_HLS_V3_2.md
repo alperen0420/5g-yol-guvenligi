@@ -4,7 +4,7 @@ Bu sürümde final mobil akışının aşağıdaki kapıları uygulanmıştır.
 
 | Gereksinim | Uygulanan davranış |
 |---|---|
-| API ve yetkilendirme | Number Verification başlangıcı `/api/auth/number-verification`; oturum, QoD, upload ve AI kaynakları `/api/v1/...`. NV sonrası kısa ömürlü mobil token Bearer olarak bellekte tutulur ve kalıcı depoya yazılmaz. |
+| API ve yetkilendirme | Number Verification başlangıcı `/api/v1/auth/start`, callback bileti değişimi `/api/v1/auth/mobile/exchange`; oturum, QoD, upload ve AI kaynakları `/api/v1/...`. NV sonrası kısa ömürlü mobil token Bearer olarak bellekte tutulur ve kalıcı depoya yazılmaz. |
 | `prompt=none` | `EXPO_PUBLIC_NV_PROMPT_NONE=true` olduğunda NV başlangıç formuna eklenir; varsayılan kapalıdır. |
 | Süresi dolan token | İlk QoD `401` yanıtında token silinir, NV otomatik yenilenir ve QoD yalnız bir kez tekrarlanır. İkinci `401` hata olarak kalır. Yönlendirmeli NV dönüşü uygulama yeniden açıldığında devam eder. |
 | QoD kabulü | `providerHttpStatus=201`, `qosStatus=REQUESTED` veya `AVAILABLE`, `qosProfile=teknofest2026`, session ID ve istenen süreyle aynı duration birlikte zorunludur. |

@@ -1,9 +1,7 @@
 export type TrafikYzMode = 'live' | 'mock' | 'prototype';
 
 function modeFromEnvironment(): TrafikYzMode {
-  const requested = process.env.EXPO_PUBLIC_TRAFIK_YZ_MODE?.trim().toLowerCase();
-  if (requested === 'live' || requested === 'mock' || requested === 'prototype') return requested;
-  return __DEV__ ? 'mock' : 'live';
+  return 'live';
 }
 
 function finiteEnvironmentNumber(rawValue: string | undefined, fallback: number): number {
@@ -17,13 +15,6 @@ function prototypeQodResultFromEnvironment(): 'failure' | 'success' {
     : 'success';
 }
 
-function requireCellularFromEnvironment(mode: TrafikYzMode): boolean {
-  const requested = process.env.EXPO_PUBLIC_REQUIRE_CELLULAR?.trim().toLowerCase();
-  if (requested === 'false' || requested === '0' || requested === 'no') return false;
-  if (requested === 'true' || requested === '1' || requested === 'yes') return true;
-  return mode === 'live';
-}
-
 function booleanFromEnvironment(rawValue: string | undefined, fallback: boolean): boolean {
   const requested = rawValue?.trim().toLowerCase();
   if (requested === 'false' || requested === '0' || requested === 'no') return false;
@@ -32,23 +23,20 @@ function booleanFromEnvironment(rawValue: string | undefined, fallback: boolean)
 }
 
 function deriveAuthStartUrl(apiBase: string): string {
-  return `${apiBase.replace(/\/$/, '').replace(/\/v1$/, '')}/auth/number-verification`;
+  return `${apiBase.replace(/\/$/, '')}/auth/start`;
 }
 
 export function getNativeRuntimeConfig(): Record<string, unknown> {
   const mode = modeFromEnvironment();
-  const apiBase = process.env.EXPO_PUBLIC_API_BASE?.trim() || '/api/v1';
+  const apiBase = process.env.EXPO_PUBLIC_API_BASE?.trim() || 'http://34.171.128.125:8080/api/v1';
   const qodDurationSeconds = finiteEnvironmentNumber(process.env.EXPO_PUBLIC_QOD_DURATION_SECONDS, 60);
   return {
     mode,
-    useMock: mode !== 'live',
-    useNativeMedia: mode !== 'mock',
+    useMock: false,
+    useNativeMedia: true,
     prototypeQodResult: prototypeQodResultFromEnvironment(),
-    requireCellular: requireCellularFromEnvironment(mode),
-    blockWifiDuringVerification: booleanFromEnvironment(
-      process.env.EXPO_PUBLIC_BLOCK_WIFI_DURING_NV,
-      mode === 'live',
-    ),
+    requireCellular: true,
+    blockWifiDuringVerification: true,
     apiBase,
     authStartUrl: process.env.EXPO_PUBLIC_AUTH_START_URL?.trim() || deriveAuthStartUrl(apiBase),
     authReturnUrl: 'trafikyz://auth/callback',

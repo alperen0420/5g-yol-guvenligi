@@ -30,30 +30,15 @@ function bearerHeader({ required = false } = {}) {
 }
 
 function endpoint(path) {
+  try {
+    const absolute = new URL(path);
+    if (["http:", "https:"].includes(absolute.protocol)) return absolute.toString();
+  } catch (_error) {
+    // Relative API paths are resolved against the configured backend below.
+  }
   const base = getConfig().apiBase.replace(/\/$/, "");
   const suffix = path.startsWith("/") ? path : `/${path}`;
   return new URL(`${base}${suffix}`, window.location.href).toString();
-}
-
-function absoluteUrl(value) {
-  return new URL(String(value || ""), window.location.href).toString();
-}
-
-function postRedirect(url, fields) {
-  const form = document.createElement("form");
-  form.method = "post";
-  form.action = absoluteUrl(url);
-  form.hidden = true;
-  Object.entries(fields).forEach(([name, value]) => {
-    if (value == null || value === "") return;
-    const input = document.createElement("input");
-    input.type = "hidden";
-    input.name = name;
-    input.value = String(value ?? "");
-    form.append(input);
-  });
-  document.body.append(form);
-  window.setTimeout(() => form.submit(), 120);
 }
 
 function requestContext(context, idempotencyKey) {
@@ -147,22 +132,67 @@ export const LiveFinalService = Object.freeze({
   mode: "live",
 
   async verifyNumber({ msisdn, flowId, correlationId, signal }) {
-    await ensureCellularRoute({ signal }, { blockWifi: true });
-    const returnUrl = getConfig().authReturnUrl || new URL("home.html?auth=callback", window.location.href).toString();
-    postRedirect(getConfig().authStartUrl, {
-      phoneNumber: msisdn,
-      flowId,
-      correlationId,
-      returnUrl,
-      prompt: getConfig().numberVerificationPrompt || null
+    await nativeRequest(NativeCommand.CLEAR_AUTH_COOKIES, {}, {
+      signal,
+      timeoutMs: 10_000
     });
-    return { redirecting: true };
+    await ensureCellularRoute({ signal }, { blockWifi: true });
+    const response = await finalApiRequest("POST", getConfig().authStartUrl, {
+      phoneNumber: msisdn,
+      clientMode: "mobile",
+      prompt: getConfig().numberVerificationPrompt || "none"
+    }, { flowId, correlationId, signal });
+    const authorizationUrl = String(response?.authorizationUrl || "").trim();
+    let authorization;
+    try {
+      authorization = new URL(authorizationUrl);
+    } catch (_error) {
+      throw serviceError(
+        "Backend geçerli bir Open Gateway yetkilendirme adresi döndürmedi.",
+        "AUTHORIZATION_URL_INVALID"
+      );
+    }
+    if (!["http:", "https:"].includes(authorization.protocol)) {
+      throw serviceError(
+        "Open Gateway yetkilendirme adresi HTTP(S) olmalıdır.",
+        "AUTHORIZATION_URL_INVALID"
+      );
+    }
+    window.setTimeout(() => window.location.assign(authorization.toString()), 120);
+    return {
+      redirecting: true,
+      flowId: response?.flowId,
+      correlationId: response?.correlationId
+    };
   },
 
   async getSession(context = {}) {
+    const callbackParameters = new URLSearchParams(window.location.search);
+    const mobileTicket = callbackParameters.get("ticket")?.trim();
+    if (mobileTicket) {
+      const exchanged = await finalApiRequest(
+        "POST",
+        "/auth/mobile/exchange",
+        { ticket: mobileTicket },
+        context
+      );
+      captureSessionAccessToken(exchanged);
+      return {
+        ...exchanged,
+        authenticated: exchanged?.authenticated !== false,
+        devicePhoneNumberVerified: Boolean(
+          exchanged?.devicePhoneNumberVerified ?? exchanged?.verified
+        )
+      };
+    }
     const session = await finalApiRequest("GET", "/session", null, context, null, { requireAuthorization: false });
     captureSessionAccessToken(session);
-    return session;
+    return {
+      ...session,
+      devicePhoneNumberVerified: Boolean(
+        session?.devicePhoneNumberVerified ?? session?.verified
+      )
+    };
   },
 
   createQodSession({ duration, ...context }) {

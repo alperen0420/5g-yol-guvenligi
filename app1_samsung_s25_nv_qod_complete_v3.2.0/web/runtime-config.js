@@ -6,14 +6,14 @@
  * or live mode; use live only when the API_CONTRACT.md backend is available.
  */
 window.TRAFIK_YZ_CONFIG = {
-  mode: "mock",
-  useMock: true,
-  useNativeMedia: false,
+  mode: "live",
+  useMock: false,
+  useNativeMedia: true,
   prototypeQodResult: "success",
-  requireCellular: false,
-  blockWifiDuringVerification: false,
-  apiBase: "/api/v1",
-  authStartUrl: "/api/auth/number-verification",
+  requireCellular: true,
+  blockWifiDuringVerification: true,
+  apiBase: "http://34.171.128.125:8080/api/v1",
+  authStartUrl: "http://34.171.128.125:8080/api/v1/auth/start",
   authReturnUrl: "trafikyz://auth/callback",
   numberVerificationPrompt: "",
   hlsUrl: "https://teknofest-arge-turkcell.ercdn.net/hls/4/pZ/faz2/faz2.smil/playlist.m3u8",

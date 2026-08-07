@@ -6,14 +6,14 @@ export const STORAGE_KEYS = Object.freeze({
 });
 
 const DEFAULT_CONFIG = Object.freeze({
-  mode: "mock",
-  useMock: true,
-  useNativeMedia: false,
+  mode: "live",
+  useMock: false,
+  useNativeMedia: true,
   prototypeQodResult: "success",
-  requireCellular: false,
-  blockWifiDuringVerification: false,
-  apiBase: "/api/v1",
-  authStartUrl: "/api/auth/number-verification",
+  requireCellular: true,
+  blockWifiDuringVerification: true,
+  apiBase: "http://34.171.128.125:8080/api/v1",
+  authStartUrl: "http://34.171.128.125:8080/api/v1/auth/start",
   authReturnUrl: "trafikyz://auth/callback",
   numberVerificationPrompt: "",
   hlsUrl: "https://teknofest-arge-turkcell.ercdn.net/hls/4/pZ/faz2/faz2.smil/playlist.m3u8",
@@ -41,17 +41,17 @@ function normalizeApiBase(value) {
 
 export function getConfig() {
   const runtime = typeof window !== "undefined" ? (window.TRAFIK_YZ_CONFIG || {}) : {};
-  const mode = ["mock", "prototype", "live"].includes(runtime.mode) ? runtime.mode : DEFAULT_CONFIG.mode;
+  const mode = "live";
   const qodDurationSeconds = finiteNumber(runtime.qodDurationSeconds, DEFAULT_CONFIG.qodDurationSeconds, 1);
   return Object.freeze({
     ...DEFAULT_CONFIG,
     ...runtime,
     mode,
-    useMock: runtime.useMock ?? mode !== "live",
-    useNativeMedia: runtime.useNativeMedia ?? mode !== "mock",
+    useMock: false,
+    useNativeMedia: true,
     prototypeQodResult: runtime.prototypeQodResult === "failure" ? "failure" : "success",
-    requireCellular: Boolean(runtime.requireCellular ?? mode === "live"),
-    blockWifiDuringVerification: Boolean(runtime.blockWifiDuringVerification ?? mode === "live"),
+    requireCellular: true,
+    blockWifiDuringVerification: true,
     apiBase: normalizeApiBase(runtime.apiBase),
     authStartUrl: String(runtime.authStartUrl || DEFAULT_CONFIG.authStartUrl),
     authReturnUrl: String(runtime.authReturnUrl || DEFAULT_CONFIG.authReturnUrl),

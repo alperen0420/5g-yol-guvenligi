@@ -78,6 +78,7 @@ export type CellularNetworkOptions = {
 
 declare class TrafikYzFinalNativeModule extends NativeModule<FinalNativeEvents> {
   acquireCellularNetwork(options: CellularNetworkOptions): Promise<Record<string, unknown>>;
+  clearAuthCookies(): Promise<Record<string, unknown>>;
   cleanupRun(jobId: string): Promise<Record<string, unknown>>;
   ensureAssetServer(): Promise<string>;
   getRecordingStatus(jobId: string): Promise<Record<string, unknown>>;
@@ -126,6 +127,8 @@ export async function executeFinalNativeCommand(
   switch (command) {
     case 'ACQUIRE_CELLULAR_NETWORK':
       return module.acquireCellularNetwork(payload as CellularNetworkOptions);
+    case 'CLEAR_AUTH_COOKIES':
+      return module.clearAuthCookies();
     case 'CLEANUP_RUN':
       return module.cleanupRun(String(payload.jobId || ''));
     case 'RECORD_HLS':

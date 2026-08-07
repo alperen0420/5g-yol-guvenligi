@@ -7,7 +7,9 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.wifi.WifiManager
 import okhttp3.Dns
+import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
+import java.net.InetAddress
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -54,8 +56,12 @@ class CellularNetworkManager(context: Context) {
       "cellular-required" -> {
         val network = acquireNetwork(timeoutMs)
         baseClient.newBuilder()
+          .connectionPool(ConnectionPool())
           .socketFactory(network.socketFactory)
-          .dns(Dns { hostname -> network.getAllByName(hostname).toList() })
+          .dns(object : Dns {
+            override fun lookup(hostname: String): List<InetAddress> =
+              network.getAllByName(hostname).toList()
+          })
           .build()
       }
       else -> throw FinalNativeException(
@@ -81,8 +87,16 @@ class CellularNetworkManager(context: Context) {
       "bound" to (boundNetwork != null),
       "cellularAvailable" to (boundNetwork != null || findExistingCellular() != null),
       "defaultTransport" to defaultTransport,
+      "defaultValidated" to (
+        defaultCapabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+      ),
       "transport" to if (boundNetwork != null) "cellular" else defaultTransport,
-      "wifiEnabled" to wifiManager.isWifiEnabled
+      "validated" to (boundNetwork != null),
+      "wifiEnabled" to wifiManager.isWifiEnabled,
+      "vpnActive" to connectivityManager.allNetworks.any { network ->
+        connectivityManager.getNetworkCapabilities(network)
+          ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+      }
     )
   }
 
@@ -123,20 +137,33 @@ class CellularNetworkManager(context: Context) {
       val ready = CountDownLatch(1)
       lateinit var callback: ConnectivityManager.NetworkCallback
       callback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) {
-          requestedNetwork.compareAndSet(null, network)
-          ready.countDown()
+        private fun accept(network: Network) {
+          if (!isUsableCellular(network)) return
+          if (requestedNetwork.compareAndSet(null, network)) ready.countDown()
+        }
 
-          val shouldRebind = synchronized(leaseLock) { lease?.callback === this }
-          if (shouldRebind && isUsableCellular(network)) {
-            connectivityManager.bindProcessToNetwork(network)
-            synchronized(leaseLock) { lease = Lease(this, network) }
+        override fun onAvailable(network: Network) {
+          accept(network)
+        }
+
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+          if (
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+          ) {
+            if (requestedNetwork.compareAndSet(null, network)) ready.countDown()
           }
         }
 
         override fun onLost(network: Network) {
           val wasBound = synchronized(leaseLock) {
-            lease?.callback === this && lease?.network == network
+            if (lease?.callback === this && lease?.network == network) {
+              lease = null
+              true
+            } else {
+              false
+            }
           }
           if (wasBound) connectivityManager.bindProcessToNetwork(null)
         }
@@ -206,7 +233,8 @@ class CellularNetworkManager(context: Context) {
   private fun isUsableCellular(network: Network): Boolean {
     val capabilities = connectivityManager.getNetworkCapabilities(network) ?: return false
     return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) &&
-      capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+      capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+      capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
   }
 
   private fun describe(network: Network, bound: Boolean): Map<String, Any?> {

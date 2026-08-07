@@ -126,6 +126,9 @@ test('canlı final akışı varsayılan veri SIMini ister ve Wi-Fi yerine hücre
   assert.match(cellular, /NET_CAPABILITY_INTERNET/);
   assert.match(cellular, /requestNetwork/);
   assert.match(cellular, /bindProcessToNetwork/);
+  assert.match(cellular, /NET_CAPABILITY_VALIDATED/);
+  assert.match(cellular, /onCapabilitiesChanged/);
+  assert.match(cellular, /ConnectionPool/);
   assert.match(cellular, /network\.socketFactory/);
   assert.match(cellular, /network\.getAllByName/);
   assert.match(cellular, /CELLULAR_NETWORK_UNAVAILABLE/);
@@ -135,15 +138,25 @@ test('canlı final akışı varsayılan veri SIMini ister ve Wi-Fi yerine hücre
   assert.doesNotMatch(manifest, /READ_PHONE_NUMBERS|READ_PHONE_STATE/);
   assert.match(module, /acquireCellularNetwork/);
   assert.match(module, /releaseCellularNetwork/);
-  assert.match(service, /ensureCellularRoute[\s\S]*postRedirect/);
+  assert.match(service, /ensureCellularRoute[\s\S]*clientMode: "mobile"/);
+  assert.match(service, /CLEAR_AUTH_COOKIES/);
+  assert.match(service, /prompt: getConfig\(\)\.numberVerificationPrompt \|\| "none"/);
+  assert.match(service, /authorizationUrl/);
+  assert.match(service, /window\.location\.assign/);
+  assert.match(service, /\/auth\/mobile\/exchange/);
   assert.match(service, /WIFI_MUST_BE_DISABLED/);
   assert.match(service, /GET_NETWORK_STATUS/);
   assert.match(cellular, /wifiManager\.isWifiEnabled/);
   assert.match(service, /networkPolicy: networkPolicy\(\)/);
   assert.match(service, /RELEASE_CELLULAR_NETWORK/);
   assert.match(bridge, /ACQUIRE_CELLULAR_NETWORK/);
+  assert.match(bridge, /CLEAR_AUTH_COOKIES/);
   assert.match(bridge, /RESOLVE_HLS_VARIANT/);
-  assert.match(runtime, /return mode === 'live'/);
+  assert.match(runtime, /return 'live'/);
+  assert.match(runtime, /useMock: false/);
+  assert.match(runtime, /useNativeMedia: true/);
+  assert.match(runtime, /requireCellular: true/);
+  assert.match(runtime, /blockWifiDuringVerification: true/);
 });
 
 test('Galaxy S25 edge-to-edge ekranı native insetler ve 48 dp dokunma hedefleriyle korunur', async () => {
@@ -169,21 +182,16 @@ test('Galaxy S25 edge-to-edge ekranı native insetler ve 48 dp dokunma hedefleri
   assert.equal(config.expo.android.allowBackup, false);
 });
 
-test('prototip yalnız native medya adımlarını gerçeğe bağlar; release varsayılanı canlıdır', async () => {
-  const [prototype, selector, runtime] = await Promise.all([
-    source('../web/js/services/prototype-final-service.js'),
+test('uygulama servisi ve native runtime yalnız canlı akışa kilitlidir', async () => {
+  const [selector, runtime] = await Promise.all([
     source('../web/js/services/final-service.js'),
     source('../src/runtime-config.ts'),
   ]);
 
-  assert.match(prototype, /startRecording: LiveFinalService\.startRecording/);
-  assert.match(prototype, /prepareLifeboxArchive: LiveFinalService\.prepareLifeboxArchive/);
-  assert.match(prototype, /cleanupRun: LiveFinalService\.cleanupRun/);
-  assert.match(prototype, /resolveHlsVariant: LiveFinalService\.resolveHlsVariant/);
-  assert.match(prototype, /prototypeQodResult === "failure"/);
-  assert.match(selector, /config\.mode === "live"/);
-  assert.match(selector, /config\.mode === "prototype"/);
-  assert.match(runtime, /return __DEV__ \? 'mock' : 'live'/);
+  assert.match(selector, /return LiveFinalService/);
+  assert.doesNotMatch(selector, /MockFinalService|PrototypeFinalService/);
+  assert.match(runtime, /return 'live'/);
+  assert.match(runtime, /useMock: false/);
 });
 
 test('WebView native komutları çalıştırır ve Open Gateway dönüşünü uygulamaya taşır', async () => {
@@ -196,32 +204,30 @@ test('WebView native komutları çalıştırır ve Open Gateway dönüşünü uy
   assert.match(screen, /executeFinalNativeCommand/);
   assert.match(screen, /addFinalNativeProgressListener/);
   assert.match(screen, /trafikyz:\/\/auth\/callback/);
+  assert.match(screen, /incomingUrl\.searchParams\.get/);
+  assert.match(screen, /'ticket'/);
   assert.match(screen, /isInternalAppUrl\(event\.nativeEvent\.url\)/);
   assert.match(service, /NativeCommand\.HTTP_REQUEST/);
-  assert.match(service, /authReturnUrl/);
-  assert.match(service, /numberVerificationPrompt/);
+  assert.match(service, /clientMode: "mobile"/);
+  assert.match(service, /sessionAccessToken/);
   assert.match(service, /Authorization: authorization/);
   assert.match(service, /getInference[\s\S]*requireAuthorization: true/);
   assert.match(service, /getResult[\s\S]*requireAuthorization: true/);
   assert.match(bridge, /CLEANUP_RUN/);
 });
 
-test('GitHub iş akışı kurulum yapılabilir release APK üretir', async () => {
-  const [workflow, buildScript, deviceScript] = await Promise.all([
-    source('../.github/workflows/android-prototype.yml'),
+test('release build scripti yalnız canlı APK üretir', async () => {
+  const [buildScript, deviceScript] = await Promise.all([
     source('../scripts/build-android-release.mjs'),
     source('../scripts/device-rehearsal.mjs'),
   ]);
 
-  assert.match(workflow, /npm run android:release:prototype/);
-  assert.match(workflow, /actions\/upload-artifact@v4/);
-  assert.match(workflow, /sha256sum/);
-  assert.match(workflow, /qod_scenario/);
-  assert.match(workflow, /android:release:qod-fallback/);
+  assert.match(buildScript, /Mock\/prototype APK üretimi kapalıdır/);
+  assert.match(buildScript, /EXPO_PUBLIC_TRAFIK_YZ_MODE = 'live'/);
+  assert.doesNotMatch(buildScript, /EXPO_PUBLIC_TRAFIK_YZ_MODE = 'prototype'/);
   assert.match(buildScript, /expo.*prebuild/s);
   assert.match(buildScript, /assembleRelease/);
   assert.match(buildScript, /trafik-yz-\$\{configuredMode\}-release\.apk/);
-  assert.match(buildScript, /trafik-yz-prototype-qod-fallback-release\.apk/);
   assert.match(buildScript, /trafik-yz-final-signed-release\.apk|trafik-yz-\$\{configuredMode\}-signed-release\.apk/);
   assert.match(buildScript, /requiredSigningVariables/);
   assert.match(buildScript, /\/api\\\/v1/);
