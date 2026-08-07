@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import dataclasses
 import functools
 import json
 import shutil
@@ -47,7 +48,7 @@ def _run_config_defaults(source: str) -> dict[str, object]:
 def _notebook_runtime_namespace() -> dict[str, object]:
     notebook = json.loads(NOTEBOOK_PATH.read_text(encoding="utf-8"))
     namespace: dict[str, object] = {}
-    for index in (1, 3, 5, 7, 9):
+    for index in (1, 3, 5, 7, 9, 11, 13, 15):
         exec("".join(notebook["cells"][index]["source"]), namespace)
     return namespace
 
@@ -479,4 +480,109 @@ def test_full_video_prediction_groups_all_roi_types_by_time_window() -> None:
         and node.iter.func.value.id == "ROI_LABELS"
         and node.iter.func.attr == "items"
         for node in center_loop.body
+    )
+
+
+def test_full_video_prediction_initializes_motion_preprocessor(tmp_path: Path) -> None:
+    import numpy as np
+    import torch
+
+    namespace = _notebook_runtime_namespace()
+    config = dataclasses.replace(
+        namespace["RunConfig"]().validate(),  # type: ignore[operator]
+        event_window_s=1.0,
+        inference_stride_s=0.5,
+    )
+    layout = namespace["DriveLayout"](  # type: ignore[operator]
+        tmp_path / "drive",
+        "run-001",
+        tmp_path / "scratch",
+    )
+    layout.create()
+    cache_paths: dict[str, Path] = {}
+    for roi_type in namespace["ROI_LABELS"]:
+        cache_path = tmp_path / f"{roi_type}.npz"
+        np.savez_compressed(
+            cache_path,
+            frames=np.zeros((12, 8, 8, 3), dtype=np.uint8),
+            auxiliary=np.zeros((12, 6), dtype=np.float32),
+            motion=np.zeros((12, 8), dtype=np.float32),
+        )
+        cache_paths[roi_type] = cache_path
+
+    class FakeExtractor:
+        def extract(self, spec, _video_path, _cache_path, _source_hash):
+            return namespace["ExtractedSample"](  # type: ignore[operator]
+                spec=spec,
+                cache_path=cache_paths[spec.roi_type],
+                valid=True,
+                skip_reason=None,
+                vehicle_coverage=1.0,
+                face_coverage=1.0,
+            )
+
+    class FakeAdapter(torch.nn.Module):
+        def __init__(self, output_count: int) -> None:
+            super().__init__()
+            self.output_count = output_count
+
+        def forward(self, first, *_rest):
+            return torch.zeros(
+                (first.shape[0], self.output_count),
+                dtype=torch.float32,
+                device=first.device,
+            )
+
+    labels = namespace["ROI_LABELS"]
+    models = {name: FakeAdapter(len(class_names)) for name, class_names in labels.items()}
+    thresholds = {name: torch.full((len(class_names),), 0.9) for name, class_names in labels.items()}
+    video_info = namespace["VideoInfo"](  # type: ignore[operator]
+        path=tmp_path / "video.mp4",
+        width=1920,
+        height=1080,
+        fps=25.0,
+        duration_s=2.1,
+        sha256="video-sha",
+    )
+
+    episodes = namespace["predict_full_video"](  # type: ignore[operator]
+        video_path=video_info.path,
+        quality="high",
+        video_info=video_info,
+        models=models,
+        thresholds=thresholds,
+        extractor=FakeExtractor(),
+        config=config,
+        layout=layout,
+        cache_key="cache-key",
+        source_hash="source-sha",
+        output_name="test",
+    )
+
+    assert episodes == []
+
+
+def test_checkpoint_compatibility_ignores_inference_only_repository_commits() -> None:
+    namespace = _notebook_runtime_namespace()
+    class_names = ("slalom",)
+    payload = {
+        "format_version": 2,
+        "class_names": list(class_names),
+        "metadata": {
+            "repo_sha": "training-commit",
+            "source_hashes": {"high": "a", "low": "b", "gt": "c"},
+            "config_hash": "config-sha",
+        },
+    }
+    current = {
+        "repo_sha": "inference-fix-commit",
+        "source_hashes": {"high": "a", "low": "b", "gt": "c"},
+        "config_hash": "config-sha",
+    }
+
+    assert namespace["checkpoint_compatible"](payload, class_names, current)  # type: ignore[operator]
+
+    changed_source = {**current, "source_hashes": {"high": "changed", "low": "b", "gt": "c"}}
+    assert not namespace["checkpoint_compatible"](  # type: ignore[operator]
+        payload, class_names, changed_source
     )
