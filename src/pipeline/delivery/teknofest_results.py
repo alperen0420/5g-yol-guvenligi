@@ -99,11 +99,14 @@ DERIVED_LABELS = {
     "water_drinking": ("sofor_eylemi", "su_icme"),
     "drinking_water": ("sofor_eylemi", "su_icme"),
     "looking_back": ("sofor_eylemi", "arkaya_bakma"),
+    "semantic:looking_back": ("sofor_eylemi", "arkaya_bakma"),
+    "semantic:attention_off_center": ("sofor_eylemi", "etrafa_bakinma"),
     "cabin:computer": ("nesneler", "bilgisayar"),
     "cabin:laptop": ("nesneler", "bilgisayar"),
     "cabin:tablet": ("nesneler", "bilgisayar"),
     "cabin:teknocan": ("nesneler", "teknocan"),
     "cabin:toy": ("nesneler", "teknocan"),
+    "semantic:cabin:toy": ("nesneler", "teknocan"),
     "passenger:rear_left": ("yolcular", "arka_koltuk_1"),
     "passenger:rear_right": ("yolcular", "arka_koltuk_2"),
     "passenger:front": ("yolcular", "on_koltuk"),
@@ -375,6 +378,17 @@ def _build_detections(
     min_event_gap_s: float,
     event_episode_gap_s: float,
 ) -> list[dict[str, Any]]:
+    suppressions_by_track: dict[str, dict[str, list[tuple[int | None, int | None]]]] = {}
+    for event in events:
+        track_id = str(event.get("track_id") or "")
+        for source_label in event.get("suppress_derived_labels") or []:
+            suppressions_by_track.setdefault(track_id, {}).setdefault(str(source_label), []).append(
+                (
+                    _to_int(event.get("suppression_start_ms")),
+                    _to_int(event.get("suppression_end_ms")),
+                )
+            )
+
     raw: list[dict[str, Any]] = []
     for event in sorted(events, key=lambda item: int(item.get("ts_ms") or 0)):
         seen_in_row: set[tuple[str, str]] = set()
@@ -385,6 +399,13 @@ def _build_detections(
             raw.append(_detection(event, category, label, source_label=behavior, confidence_field="behavior_conf"))
         for source_label in event.get("derived_labels") or []:
             source_label = str(source_label)
+            track_id = str(event.get("track_id") or "")
+            ts_ms = int(event.get("ts_ms") or 0)
+            if any(
+                (start_ms is None or ts_ms >= start_ms) and (end_ms is None or ts_ms <= end_ms)
+                for start_ms, end_ms in suppressions_by_track.get(track_id, {}).get(source_label, [])
+            ):
+                continue
             mapped = DERIVED_LABELS.get(source_label)
             if mapped is None:
                 continue
@@ -407,35 +428,81 @@ def _detection(
     source_label: str,
     confidence_field: str | None = None,
 ) -> dict[str, Any]:
-    return {
+    row = {
         "zaman_saniye": round(float(event.get("ts_ms") or 0) / 1000.0, 3),
         "kategori": category,
         "etiket": label,
         "confidence_score": _label_confidence(event, source_label, confidence_field=confidence_field),
+        "_track_id": _physical_track_id(event.get("track_id")),
+        "_source_label": source_label,
     }
+    episode_ts_ms = _to_int(event.get("episode_ts_ms"))
+    if episode_ts_ms is not None:
+        row["_episode_zaman_saniye"] = round(float(episode_ts_ms) / 1000.0, 3)
+    return row
 
 
 def _collapse_detections(rows: list[dict[str, Any]], *, episode_gap_s: float) -> list[dict[str, Any]]:
-    rows_by_label: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    rows_by_track_label: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
     for row in rows:
-        key = (str(row["kategori"]), str(row["etiket"]))
-        rows_by_label.setdefault(key, []).append(row)
+        key = (str(row.get("_track_id", "")), str(row["kategori"]), str(row["etiket"]))
+        rows_by_track_label.setdefault(key, []).append(row)
 
     collapsed: list[dict[str, Any]] = []
-    for label_rows in rows_by_label.values():
+    for label_rows in rows_by_track_label.values():
         episode: list[dict[str, Any]] = []
-        for row in sorted(label_rows, key=lambda item: float(item["zaman_saniye"])):
-            time_s = float(row["zaman_saniye"])
-            if episode and time_s - float(episode[-1]["zaman_saniye"]) > episode_gap_s:
-                collapsed.append(_episode_representative(episode))
+        episode_representatives: list[dict[str, Any]] = []
+        for row in sorted(label_rows, key=_episode_time_s):
+            time_s = _episode_time_s(row)
+            if episode and time_s - _episode_time_s(episode[-1]) > episode_gap_s:
+                episode_representatives.append(_episode_representative(episode))
                 episode = []
             episode.append(row)
         if episode:
-            collapsed.append(_episode_representative(episode))
+            episode_representatives.append(_episode_representative(episode))
+        if episode_representatives:
+            collapsed.append(_track_label_representative(episode_representatives))
 
-    return sorted(
+    ordered = sorted(
         collapsed,
         key=lambda item: (float(item["zaman_saniye"]), str(item["kategori"]), str(item["etiket"])),
+    )
+    for row in ordered:
+        row.pop("_episode_zaman_saniye", None)
+        row.pop("_track_id", None)
+        row.pop("_source_label", None)
+    return ordered
+
+
+def _episode_time_s(row: dict[str, Any]) -> float:
+    return float(row.get("_episode_zaman_saniye", row["zaman_saniye"]))
+
+
+def _physical_track_id(value: Any) -> str:
+    track_id = "" if value is None else str(value)
+    for prefix in ("seatbelt:", "passenger:"):
+        if track_id.startswith(prefix):
+            return track_id[len(prefix) :]
+    return track_id
+
+
+def _track_label_representative(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    semantic_rows = [
+        row for row in rows if str(row.get("_source_label", "")).startswith("semantic:")
+    ]
+    candidates = semantic_rows or rows
+    ordered = sorted(candidates, key=lambda item: float(item["zaman_saniye"]))
+    category = str(ordered[0]["kategori"])
+    if category == "sofor_eylemi":
+        onset = dict(ordered[0])
+        onset["confidence_score"] = max(float(item["confidence_score"]) for item in candidates)
+        return onset
+    return max(
+        candidates,
+        key=lambda item: (
+            float(item["confidence_score"]),
+            -float(item["zaman_saniye"]),
+        ),
     )
 
 
@@ -606,6 +673,15 @@ def _to_float(value: Any) -> float | None:
         return None
     try:
         return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _to_int(value: Any) -> int | None:
+    if value is None or value == "":
+        return None
+    try:
+        return int(value)
     except (TypeError, ValueError):
         return None
 

@@ -145,6 +145,8 @@ def confirm_passenger_faces(
     emits only stable non-driver tracks that are spatially separated from the driver.
     """
 
+    observations = list(observations)
+    low_light_front = _confirm_low_light_front_passenger(observations)
     filtered = [
         observation
         for observation in observations
@@ -175,11 +177,11 @@ def confirm_passenger_faces(
         )
     ]
     if not driver_candidates:
-        return []
+        return [low_light_front] if low_light_front is not None else []
 
     driver = _select_driver_track(driver_candidates, driver_min_x_rel=driver_min_x_rel)
     if driver is None:
-        return []
+        return [low_light_front] if low_light_front is not None else []
 
     driver_reference_tracks = _driver_reference_tracks(driver_candidates, driver)
     passenger_observations = [
@@ -257,11 +259,10 @@ def confirm_passenger_faces(
         passenger_candidates = []
 
     if not passenger_candidates:
-        return []
+        return [low_light_front] if low_light_front is not None else []
 
     assignments = _assign_passenger_seats(passenger_candidates)
-
-    return [
+    decisions = [
         PassengerSeatDecision(
             label=label,
             hits=track.hits,
@@ -271,6 +272,97 @@ def confirm_passenger_faces(
         )
         for label, track in assignments
     ]
+    if low_light_front is not None and not any(
+        decision.label == "passenger:front" for decision in decisions
+    ):
+        decisions.append(low_light_front)
+    return decisions
+
+
+def _confirm_low_light_front_passenger(
+    observations: Iterable[FaceObservation],
+    *,
+    min_hits: int = 3,
+    min_duration_ms: int = 400,
+    max_gap_ms: int = 700,
+    max_track_distance: float = 0.08,
+    min_mean_confidence: float = 0.12,
+) -> PassengerSeatDecision | None:
+    """Confirm a dim front passenger beside a concurrent visible driver.
+
+    At low resolution the visible-light detector can keep a stable driver while
+    the second, equally deep face is available only from SCRFD.  Requiring the
+    same two-face geometry in at least three frames avoids promoting isolated
+    low-light proposals or a fragmented driver track.
+    """
+
+    observations = list(observations)
+    by_timestamp: dict[int, list[FaceObservation]] = {}
+    for observation in observations:
+        by_timestamp.setdefault(observation.ts_ms, []).append(observation)
+
+    visible_driver_tracks = _build_face_tracks(
+        [
+            observation
+            for observation in observations
+            if observation.source in {"yolo_face", "yolo_face_enhanced"}
+            and observation.confidence >= 0.45
+            and observation.width_rel >= 0.035
+            and observation.x_rel >= 0.55
+            and observation.y_rel <= 0.35
+        ],
+        max_gap_ms=max_gap_ms,
+        max_distance=max_track_distance,
+    )
+    stable_driver_tracks = [
+        track
+        for track in visible_driver_tracks
+        if track.hits >= min_hits
+        and track.last_ts_ms - track.first_ts_ms >= min_duration_ms
+    ]
+    if not stable_driver_tracks:
+        return None
+
+    paired_passenger_observations: list[FaceObservation] = []
+    for driver_track in stable_driver_tracks:
+        for driver in driver_track.observations:
+            for candidate in by_timestamp.get(driver.ts_ms, []):
+                if candidate.source != "scrfd_low_light" or candidate.confidence < 0.10:
+                    continue
+                width_ratio = candidate.width_rel / max(driver.width_rel, 1e-6)
+                if (
+                    0.44 <= candidate.x_rel <= 0.62
+                    and candidate.x_rel <= driver.x_rel - 0.10
+                    and abs(candidate.y_rel - driver.y_rel) <= 0.10
+                    and 0.65 <= width_ratio <= 1.55
+                ):
+                    paired_passenger_observations.append(candidate)
+
+    tracks = _build_face_tracks(
+        paired_passenger_observations,
+        max_gap_ms=max_gap_ms,
+        max_distance=max_track_distance,
+    )
+    stable = [
+        track
+        for track in tracks
+        if track.hits >= min_hits
+        and track.last_ts_ms - track.first_ts_ms >= min_duration_ms
+        and track.mean_confidence >= min_mean_confidence
+    ]
+    if not stable:
+        return None
+    selected = max(
+        stable,
+        key=lambda track: (track.hits, track.last_ts_ms - track.first_ts_ms, track.mean_confidence),
+    )
+    return PassengerSeatDecision(
+        label="passenger:front",
+        hits=selected.hits,
+        confidence=_round_confidence(selected.mean_confidence),
+        first_ts_ms=selected.first_ts_ms,
+        event_ts_ms=selected.first_ts_ms,
+    )
 
 
 def run_passenger_selector(

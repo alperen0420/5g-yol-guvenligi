@@ -26,6 +26,7 @@ ModelLayoutPreparer = Callable[..., list[Path]]
 SeatbeltSelector = Callable[..., list[dict[str, Any]]]
 PassengerSelector = Callable[..., list[dict[str, Any]]]
 VehicleSummarySelector = Callable[..., list[dict[str, Any]]]
+SemanticActionSelector = Callable[..., list[dict[str, Any]]]
 NativePlateSelector = Callable[..., list[dict[str, Any]]]
 VideoPreparer = Callable[..., Path]
 
@@ -44,6 +45,7 @@ def run_delivery(
     run_seatbelt_selector: SeatbeltSelector | None = None,
     run_passenger_selector: PassengerSelector | None = None,
     run_vehicle_summary_selector: VehicleSummarySelector | None = None,
+    run_semantic_action_selector: SemanticActionSelector | None = None,
     run_native_plate_selector: NativePlateSelector | None = None,
     prepare_video: VideoPreparer | None = None,
 ) -> dict[str, Any]:
@@ -78,6 +80,8 @@ def run_delivery(
         from pipeline.delivery.passenger_selector import run_passenger_selector
     if run_vehicle_summary_selector is None:
         from pipeline.delivery.vehicle_summary_selector import run_vehicle_summary_selector
+    if run_semantic_action_selector is None:
+        from pipeline.delivery.semantic_action_selector import run_semantic_action_selector
     if run_native_plate_selector is None:
         from pipeline.delivery.native_plate_selector import run_native_plate_selector
     if prepare_video is None:
@@ -140,11 +144,26 @@ def run_delivery(
     )
     _log_stage("vehicle_summary_selector", stage_started)
     stage_started = time.monotonic()
+    semantic_action_events = _run_optional_semantic_action_selector(
+        run_semantic_action_selector,
+        input_path=analysis_input_path,
+        app_root=ROOT,
+        config_path=config_path,
+        run_dir=run_dir,
+    )
+    _log_stage("semantic_action_selector", stage_started)
+    stage_started = time.monotonic()
     result = export_results(
         run_dir=run_dir,
         output_path=output_path,
         video_id=input_path.name,
-        extra_events=vehicle_summary_events + native_plate_events + seatbelt_events + passenger_events,
+        extra_events=(
+            vehicle_summary_events
+            + native_plate_events
+            + seatbelt_events
+            + passenger_events
+            + semantic_action_events
+        ),
     )
     _log_stage("results_export", stage_started)
     print(f"stage=delivery_total seconds={time.monotonic() - delivery_started:.3f}", flush=True)
@@ -153,6 +172,24 @@ def run_delivery(
 
 def _log_stage(name: str, started_at: float) -> None:
     print(f"stage={name} seconds={time.monotonic() - started_at:.3f}", flush=True)
+
+
+def _run_optional_semantic_action_selector(
+    selector: SemanticActionSelector,
+    **kwargs: Any,
+) -> list[dict[str, Any]]:
+    """Keep the canonical result path available if the optional verifier fails."""
+
+    try:
+        return selector(**kwargs)
+    except Exception as exc:  # noqa: BLE001 - optional semantic evidence must fail closed.
+        print(
+            "semantic_action_selector status=skipped "
+            f"reason={type(exc).__name__}: {exc}",
+            file=sys.stderr,
+            flush=True,
+        )
+        return []
 
 
 def main() -> int:
