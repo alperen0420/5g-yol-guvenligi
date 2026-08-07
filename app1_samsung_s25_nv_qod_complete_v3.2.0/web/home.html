@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="tr" data-page="home">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <title>Canlı Analiz · Trafik YZ</title>
+    <meta name="theme-color" content="#161a18" />
+    <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="final.css" />
+  </head>
+  <body>
+    <div class="auth-overlay" id="authOverlay" aria-labelledby="authTitle">
+      <div class="auth-card final-auth-card">
+        <div class="auth-brand-row">
+          <div class="auth-logo" aria-hidden="true">
+            <span class="material-symbols-outlined">verified_user</span>
+          </div>
+          <span class="auth-service-label">TURKCELL OPEN GATEWAY</span>
+        </div>
+
+        <p class="eyebrow">GÜVENLİ BAĞLANTI</p>
+        <h1 class="auth-title" id="authTitle">Hattını doğrula</h1>
+        <p class="auth-copy">SMS veya OTP gerekmez. Numaran, Galaxy S25'in varsayılan mobil veri SIM'i üzerinden güvenli biçimde doğrulanır.</p>
+
+        <form class="auth-form" id="verificationForm" novalidate>
+          <label class="auth-field-label" for="msisdnInput">Telefon numarası</label>
+          <div class="auth-input-wrap">
+            <span class="material-symbols-outlined" aria-hidden="true">phone_iphone</span>
+            <input
+              id="msisdnInput"
+              name="msisdn"
+              type="tel"
+              inputmode="tel"
+              autocomplete="tel"
+              value="+905390000020"
+              aria-describedby="msisdnHint authInlineError"
+              required
+            />
+          </div>
+          <p class="auth-field-hint" id="msisdnHint">Final test hattı: +905390000020 · Bu SIM varsayılan mobil veri hattı olmalı.</p>
+          <p class="auth-inline-error" id="authInlineError" role="alert" hidden></p>
+
+          <button class="primary-button auth-submit" id="verifyNumberButton" type="submit">
+            <span class="material-symbols-outlined" aria-hidden="true">shield_lock</span>
+            <span data-auth-button-label>Numaramı doğrula</span>
+          </button>
+        </form>
+
+        <div class="auth-progress-panel" id="authProgressPanel" aria-live="polite" hidden>
+          <div class="auth-progress">
+            <div class="auth-progress-bar" id="authProgressBar"></div>
+          </div>
+          <div class="auth-steps final-auth-steps">
+            <div class="auth-step" data-auth-step="network">
+              <div class="auth-step-bullet"><span class="material-symbols-outlined">network_cell</span></div>
+              <div><strong>Hücresel ağ</strong><small>Varsayılan veri SIM'i</small></div>
+              <div class="auth-step-status">Bekliyor</div>
+            </div>
+            <div class="auth-step" data-auth-step="verification">
+              <div class="auth-step-bullet"><span class="material-symbols-outlined">fact_check</span></div>
+              <div><strong>Numara eşleşmesi</strong><small>devicePhoneNumberVerified</small></div>
+              <div class="auth-step-status">Bekliyor</div>
+            </div>
+            <div class="auth-step" data-auth-step="session">
+              <div class="auth-step-bullet"><span class="material-symbols-outlined">key</span></div>
+              <div><strong>Oturum</strong><small>Flow ve correlation bağlamı</small></div>
+              <div class="auth-step-status">Bekliyor</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="auth-error" id="authError" hidden>
+          <span class="material-symbols-outlined" aria-hidden="true">error</span>
+          <div>
+            <strong>Doğrulama tamamlanamadı</strong>
+            <small data-auth-error-copy>Numara bu cihazın mobil hattıyla eşleşmedi.</small>
+            <details class="connection-details">
+              <summary>Bağlantı kaydı</summary>
+              <pre id="authConnectionLog">Henüz kayıt yok.</pre>
+            </details>
+          </div>
+          <button class="ghost-button" id="retryAuth" type="button">Tekrar dene</button>
+        </div>
+
+        <div class="auth-security-note">
+          <span class="material-symbols-outlined" aria-hidden="true">lock</span>
+          <span>Open Gateway istemci sırrı yalnızca backend’de tutulur.</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="app-shell final-shell">
+      <header class="topbar final-topbar">
+        <div class="topbar-row">
+          <div class="home-title-block" aria-live="polite" aria-atomic="true">
+            <p class="eyebrow"><span class="brand-mark">◇</span><span>Trafik YZ</span></p>
+            <h1 class="page-title" data-home-title>Yol güvenliği analizi</h1>
+            <p class="page-subtitle" data-home-subtitle>Başlamaya hazır</p>
+          </div>
+          <div class="status-cluster final-status-cluster">
+            <button class="icon-button theme-toggle" id="themeToggle" type="button" aria-label="Gece modunu değiştir">
+              <span class="material-symbols-outlined">dark_mode</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main class="content final-home-layout">
+        <section class="flow-overview" aria-labelledby="flowTitle">
+          <div class="section-header compact-header">
+            <div>
+              <p class="section-kicker">CANLI SÜREÇ</p>
+              <h2 class="section-title" id="flowTitle">Analiz akışı</h2>
+            </div>
+            <span class="flow-position" data-flow-summary>Adım 1 / 6</span>
+          </div>
+          <ol class="flow-stepper" aria-label="Canlı analiz adımları">
+            <li class="flow-step" data-flow-step="verification"><span>01</span><strong>Doğrula</strong><small>NV</small></li>
+            <li class="flow-step" data-flow-step="qod"><span>02</span><strong>QoD</strong><small>Ağ</small></li>
+            <li class="flow-step" data-flow-step="recording"><span>03</span><strong>Kaydet</strong><small>HLS</small></li>
+            <li class="flow-step" data-flow-step="upload"><span>04</span><strong>Yükle</strong><small>MP4</small></li>
+            <li class="flow-step" data-flow-step="inference"><span>05</span><strong>Analiz</strong><small>AI</small></li>
+            <li class="flow-step" data-flow-step="result"><span>06</span><strong>Sonuç</strong><small>JSON</small></li>
+          </ol>
+        </section>
+
+        <div class="final-workspace">
+          <div class="final-main-column">
+            <section class="card operation-card session-card" data-card="verification">
+              <div class="operation-card-header">
+                <div class="operation-heading">
+                  <span class="operation-icon success"><span class="material-symbols-outlined">verified_user</span></span>
+                  <div>
+                    <p class="section-kicker">HAT GÜVENLİĞİ</p>
+                    <h2 class="section-title">Bağlantı doğrulandı</h2>
+                  </div>
+                </div>
+                <span class="status-pill success"><i></i>Doğrulandı</span>
+              </div>
+              <div class="session-identity">
+                <div>
+                  <span>Telefon</span>
+                  <strong data-session-phone>+90 5•• ••• •• 20</strong>
+                </div>
+                <span class="session-confirmation">SIM üzerinden eşleşme</span>
+              </div>
+              <details class="technical-disclosure">
+                <summary>Teknik oturumu göster</summary>
+                <dl class="final-definition-list">
+                  <div><dt>Flow ID</dt><dd data-flow-id>—</dd></div>
+                  <div><dt>Correlation ID</dt><dd data-correlation-id>—</dd></div>
+                  <div><dt>Doğrulama</dt><dd>devicePhoneNumberVerified: true</dd></div>
+                  <div><dt>Ortam</dt><dd data-environment-label>Mock servis</dd></div>
+                </dl>
+              </details>
+            </section>
+
+            <section class="card operation-card" data-card="qod">
+              <div class="operation-card-header">
+                <div class="operation-heading">
+                  <span class="operation-icon primary"><span class="material-symbols-outlined">network_check</span></span>
+                  <div>
+                    <p class="section-kicker">AĞ KALİTESİ</p>
+                    <h2 class="section-title">Yayına uygun bağlantı</h2>
+                  </div>
+                </div>
+                <span class="status-pill neutral" data-qod-status><i></i>Hazır</span>
+              </div>
+
+              <div class="qod-profile-grid">
+                <div class="mini-stat"><span>Profil</span><strong>teknofest2026</strong></div>
+                <div class="mini-stat"><span>Süre</span><strong data-qod-duration>60 sn</strong></div>
+                <div class="mini-stat"><span>Trafik</span><strong>0.0.0.0/0</strong></div>
+              </div>
+
+              <div class="operation-result" data-qod-result hidden>
+                <div><span>Session ID</span><strong data-qod-session-id>—</strong></div>
+                <div><span>qosStatus</span><strong data-qod-qos-status>—</strong></div>
+              </div>
+
+              <p class="operation-copy" data-qod-copy>Yüksek kaliteli akış için ağ oturumu iste. İstek başarısız olursa güvenli 240p akış ancak açık onayınla hazırlanır.</p>
+              <button class="primary-button wide-button" id="startQodButton" type="button">
+                <span class="material-symbols-outlined">bolt</span>
+                <span data-qod-button-label>QoD oturumunu başlat</span>
+              </button>
+              <button class="secondary-button wide-button qod-fallback-button" id="continueWithoutQodButton" type="button" hidden>
+                <span class="material-symbols-outlined">network_locked</span>
+                <span>QoD olmadan düşük kaliteyle devam et</span>
+              </button>
+            </section>
+
+            <section class="card operation-card recording-card" data-card="recording">
+              <div class="operation-card-header">
+                <div class="operation-heading">
+                  <span class="operation-icon primary"><span class="material-symbols-outlined">video_camera_front</span></span>
+                  <div>
+                    <p class="section-kicker">MOBİL KAYIT</p>
+                    <h2 class="section-title">Akışı cihazda kaydet</h2>
+                  </div>
+                </div>
+                <span class="status-pill neutral" data-recording-status><i></i>Kilitli</span>
+              </div>
+
+              <div class="final-video-shell">
+                <video id="finalVideo" class="final-video" muted playsinline controls preload="metadata" aria-label="Teknofest adaptif HLS yayını">
+                </video>
+                <div class="video-overlay-top">
+                  <span class="live-pill"><span class="live-dot"></span>Teknofest HLS</span>
+                  <span class="overlay-chip" data-playback-quality>ABR</span>
+                </div>
+                <div class="video-source-note" data-video-source-note>QoD tamamlanınca seçilen HLS varyantı açılır</div>
+              </div>
+
+              <div class="stream-facts" aria-label="HLS varyantları">
+                <div><span class="quality-dot high"></span><strong>1080p</strong><small>≈ 9,16 Mbps</small></div>
+                <div><span class="quality-dot low"></span><strong>240p</strong><small>≈ 0,289 Mbps</small></div>
+                <div><span class="quality-dot adaptive"></span><strong>ABR</strong><small data-abr-recommendation>QoD bekleniyor</small></div>
+              </div>
+
+              <div class="deadline-strip" aria-label="Kayıt süresi sınırı">
+                <div><span>Tamamlama sınırı</span><strong data-recording-deadline>05:00</strong></div>
+                <div><span>Yayın uzunluğu</span><strong data-recording-duration>01:00</strong></div>
+                <p>Beş dakika video uzunluğu değil, kaydı bitirme üst sınırıdır.</p>
+              </div>
+
+              <label class="final-field-label" for="qualitySelect">QoD kararına göre kayıt kalitesi</label>
+              <select class="final-select" id="qualitySelect" disabled>
+                <option value="auto">QoD / kullanıcı onayı bekleniyor</option>
+                <option value="1080p">Yüksek kalite · tam 1920×1080</option>
+                <option value="240p">Güvenli kalite · tam 426×240</option>
+              </select>
+
+              <div class="job-progress" data-recording-progress hidden>
+                <div class="job-progress-header"><span data-recording-phase>Yayın kaydediliyor</span><strong data-recording-percent>%0</strong></div>
+                <div class="job-progress-track"><i data-recording-progress-bar></i></div>
+                <small data-recording-progress-copy>HLS segmentleri sırayla alınıyor.</small>
+              </div>
+
+              <div class="file-ready" data-recording-file hidden>
+                <span class="material-symbols-outlined">video_file</span>
+                <div><strong>video.mp4 hazır</strong><small data-recording-file-meta>MP4 dışa aktarma tamamlandı</small><code data-recording-sha>SHA-256 bekleniyor</code></div>
+                <span class="badge success">Hazır</span>
+              </div>
+
+              <div class="archive-ready" data-archive-file hidden>
+                <span class="material-symbols-outlined">folder_zip</span>
+                <div><strong>video.zip paylaşıma hazır</strong><small data-archive-file-meta>MP4 yeniden kodlanmadan arşivlendi</small></div>
+                <span class="archive-integrity">KALİTE KORUNDU</span>
+              </div>
+
+              <button class="secondary-button wide-button share-recording-button" id="shareRecordingButton" type="button" disabled>
+                <span class="material-symbols-outlined">folder_zip</span>
+                <span data-archive-button-label>ZIP oluştur ve Lifebox’a paylaş</span>
+              </button>
+
+              <button class="primary-button wide-button" id="startRecordingButton" type="button" disabled>
+                <span class="material-symbols-outlined">fiber_manual_record</span>
+                <span data-recording-button-label>60 saniyelik bölümü kaydet</span>
+              </button>
+            </section>
+          </div>
+
+          <aside class="final-side-column">
+            <section class="card operation-card delivery-card" data-card="upload">
+              <div class="operation-card-header">
+                <div class="operation-heading">
+                  <span class="operation-icon primary"><span class="material-symbols-outlined">cloud_upload</span></span>
+                  <div>
+                    <p class="section-kicker">GÜVENLİ AKTARIM</p>
+                    <h2 class="section-title">Videoyu analize gönder</h2>
+                  </div>
+                </div>
+                <span class="status-pill neutral" data-upload-status><i></i>Kilitli</span>
+              </div>
+
+              <div class="delivery-route" aria-label="Video işleme rotası">
+                <div><span class="material-symbols-outlined">smartphone</span><small>Mobil</small></div>
+                <i></i>
+                <div><span class="material-symbols-outlined">dns</span><small>Backend</small></div>
+                <i></i>
+                <div><span class="material-symbols-outlined">memory</span><small>AI</small></div>
+              </div>
+
+              <div class="job-progress" data-upload-progress hidden>
+                <div class="job-progress-header"><span>video.mp4 yükleniyor</span><strong data-upload-percent>%0</strong></div>
+                <div class="job-progress-track"><i data-upload-progress-bar></i></div>
+                <small>Gerçek video.mp4, uzun aktarım zaman aşımı ve aynı Flow ID ile gönderilir.</small>
+              </div>
+
+              <div class="operation-result" data-upload-result hidden>
+                <div><span>Upload ID</span><strong data-upload-id>—</strong></div>
+                <div><span>AI Job ID</span><strong data-inference-job-id>—</strong></div>
+              </div>
+
+              <button class="primary-button wide-button" id="uploadButton" type="button" disabled>
+                <span class="material-symbols-outlined">upload</span>
+                <span data-upload-button-label>MP4’ü backend’e yükle</span>
+              </button>
+            </section>
+
+            <section class="card operation-card inference-card" data-card="inference">
+              <div class="operation-card-header">
+                <div class="operation-heading">
+                  <span class="operation-icon primary"><span class="material-symbols-outlined">neurology</span></span>
+                  <div>
+                    <p class="section-kicker">AI ÇALIŞMASI</p>
+                    <h2 class="section-title">Analiz durumu</h2>
+                  </div>
+                </div>
+                <span class="status-pill neutral" data-inference-status><i></i>Bekliyor</span>
+              </div>
+
+              <div class="inference-visual" data-inference-visual>
+                <span class="inference-ring"><i></i></span>
+                <div><strong data-inference-title>Video bekleniyor</strong><small data-inference-copy>Yükleme kabul edildiğinde AI işi otomatik başlar.</small></div>
+              </div>
+
+              <div class="job-progress" data-inference-progress hidden>
+                <div class="job-progress-header"><span>AI videoyu işliyor</span><strong data-inference-percent>%0</strong></div>
+                <div class="job-progress-track"><i data-inference-progress-bar></i></div>
+                <small>Final sınırı: en fazla 10 dakika.</small>
+              </div>
+
+              <a class="secondary-button wide-button result-link" href="history.html" data-result-link aria-disabled="true">
+                <span class="material-symbols-outlined">analytics</span>
+                <span>AI sonucunu aç</span>
+              </a>
+            </section>
+
+            <section class="card trace-summary-card">
+              <div class="section-header compact-header">
+                <div>
+                  <p class="section-kicker">TEKNİK KAYIT</p>
+                  <h2 class="section-title">Son sistem olayı</h2>
+                </div>
+                <a class="compact-link" href="settings.html">Tümünü aç</a>
+              </div>
+              <div class="trace-summary" data-trace-summary>
+                <span class="trace-dot neutral"></span>
+                <div><strong>Akış hazır</strong><small>İlk servis çağrısı bekleniyor.</small></div>
+                <time>—</time>
+              </div>
+            </section>
+          </aside>
+        </div>
+      </main>
+    </div>
+
+    <nav class="bottom-nav" aria-label="Alt gezinme">
+      <a class="nav-item active" href="home.html" aria-current="page">
+        <span class="material-symbols-outlined">route</span>
+        <span>Akış</span>
+      </a>
+      <a class="nav-item" href="history.html">
+        <span class="material-symbols-outlined">analytics</span>
+        <span>AI Sonucu</span>
+      </a>
+      <a class="nav-item" href="settings.html">
+        <span class="material-symbols-outlined">receipt_long</span>
+        <span>İzler</span>
+      </a>
+    </nav>
+
+    <div class="toast" id="toast" role="status" aria-live="polite">
+      <div class="toast-title">Durum güncellendi</div>
+      <div class="toast-copy">Canlı analiz durumu burada bildirilir.</div>
+    </div>
+
+    <script src="runtime-config.js"></script>
+    <script type="module" src="js/app.js"></script>
+  </body>
+</html>
