@@ -124,6 +124,39 @@ def test_l4_profile_keeps_durable_outputs_on_drive_and_cache_on_local_ssd() -> N
     assert '"scratch_root": str(layout.scratch_root)' in source
 
 
+def test_colab_dependency_install_runs_from_repo_root_with_visible_errors() -> None:
+    module = ast.parse(_notebook_source())
+    bootstrap = next(
+        node
+        for node in module.body
+        if isinstance(node, ast.FunctionDef) and node.name == "bootstrap_colab"
+    )
+    pip_call = next(
+        node
+        for node in ast.walk(bootstrap)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "run_command"
+        and node.args
+        and isinstance(node.args[0], ast.List)
+        and any(
+            isinstance(item, ast.Constant) and item.value == "install"
+            for item in node.args[0].elts
+        )
+    )
+    command_values = {
+        item.value
+        for item in pip_call.args[0].elts
+        if isinstance(item, ast.Constant)
+    }
+    cwd_keyword = next((item for item in pip_call.keywords if item.arg == "cwd"), None)
+
+    assert cwd_keyword is not None
+    assert isinstance(cwd_keyword.value, ast.Name)
+    assert cwd_keyword.value.id == "repo_dir"
+    assert "-q" not in command_values
+
+
 def test_vehicle_detector_batches_clip_and_preserves_track_continuity() -> None:
     import numpy as np
 
