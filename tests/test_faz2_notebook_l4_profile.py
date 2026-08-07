@@ -167,6 +167,29 @@ def test_colab_dependency_upgrade_requires_one_clean_kernel_restart() -> None:
     assert "dependency_marker.is_file()" in source
 
 
+def test_baseline_reuses_models_already_downloaded_and_verified_by_bootstrap() -> None:
+    module = ast.parse(_notebook_source())
+    run_baseline = next(
+        node
+        for node in module.body
+        if isinstance(node, ast.FunctionDef) and node.name == "run_baseline"
+    )
+    run_delivery_call = next(
+        node
+        for node in ast.walk(run_baseline)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "run_delivery"
+    )
+    prepare_models = next(
+        (keyword.value for keyword in run_delivery_call.keywords if keyword.arg == "prepare_models"),
+        None,
+    )
+
+    assert isinstance(prepare_models, ast.Name)
+    assert prepare_models.id == "reuse_verified_repo_models"
+
+
 def test_vehicle_detector_batches_clip_and_preserves_track_continuity() -> None:
     import numpy as np
 
