@@ -1,0 +1,166 @@
+from __future__ import annotations
+
+import ast
+import functools
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+
+NOTEBOOK_PATH = Path(__file__).parents[1] / "notebooks" / "faz2_finetune_colab.ipynb"
+
+
+def _notebook_source() -> str:
+    notebook = json.loads(NOTEBOOK_PATH.read_text(encoding="utf-8"))
+    assert notebook["nbformat"] == 4
+    code = "\n\n".join(
+        "".join(cell["source"])
+        for cell in notebook["cells"]
+        if cell["cell_type"] == "code"
+    )
+    ast.parse(code)
+    return code
+
+
+def _run_config_defaults(source: str) -> dict[str, object]:
+    module = ast.parse(source)
+    run_config = next(
+        node
+        for node in module.body
+        if isinstance(node, ast.ClassDef) and node.name == "RunConfig"
+    )
+    defaults: dict[str, object] = {}
+    for node in run_config.body:
+        if not isinstance(node, ast.AnnAssign) or not isinstance(node.target, ast.Name):
+            continue
+        if node.value is not None:
+            try:
+                defaults[node.target.id] = ast.literal_eval(node.value)
+            except ValueError:
+                continue
+    return defaults
+
+
+@functools.lru_cache(maxsize=1)
+def _notebook_runtime_namespace() -> dict[str, object]:
+    notebook = json.loads(NOTEBOOK_PATH.read_text(encoding="utf-8"))
+    namespace: dict[str, object] = {}
+    for index in (1, 3, 5, 7, 9):
+        exec("".join(notebook["cells"][index]["source"]), namespace)
+    return namespace
+
+
+def _result(boxes: list[list[float]], scores: list[float], classes: list[int]) -> object:
+    import torch
+
+    return SimpleNamespace(
+        boxes=SimpleNamespace(
+            xyxy=torch.tensor(boxes, dtype=torch.float32).reshape((-1, 4)),
+            conf=torch.tensor(scores, dtype=torch.float32),
+            cls=torch.tensor(classes, dtype=torch.float32),
+        )
+    )
+
+
+class _FakeModel:
+    def __init__(self, results: list[object]) -> None:
+        self.results = results
+        self.calls: list[dict[str, object]] = []
+
+    def predict(self, **kwargs: object) -> list[object]:
+        self.calls.append(kwargs)
+        return self.results
+
+
+def test_l4_profile_uses_available_memory_without_changing_training_semantics() -> None:
+    defaults = _run_config_defaults(_notebook_source())
+
+    assert defaults["hardware_profile"] == "l4_fast"
+    assert defaults["batch_size_driver"] == 24
+    assert defaults["batch_size_cabin"] == 6
+    assert defaults["batch_size_motion"] == 128
+    assert defaults["dataloader_workers"] == 4
+    assert defaults["prefetch_factor"] == 4
+    assert defaults["pin_memory"] is True
+    assert defaults["persistent_workers"] is True
+    assert defaults["detector_half"] is True
+    assert defaults["oom_batch_backoff"] is True
+    assert defaults["use_local_scratch"] is True
+    assert defaults["local_scratch_root"] == "/content/faz2_finetune_cache"
+
+    assert defaults["sequence_frames"] == 12
+    assert defaults["image_size"] == 224
+    assert defaults["epochs_head"] == 12
+    assert defaults["epochs_unfreeze"] == 8
+    assert defaults["final_refit_epochs"] == 3
+    assert defaults["inference_stride_s"] == 0.5
+
+
+def test_l4_profile_enables_asynchronous_cuda_input_pipeline() -> None:
+    source = _notebook_source()
+
+    required_fragments = (
+        "torch.backends.cuda.matmul.allow_tf32 = config.allow_tf32",
+        "torch.backends.cudnn.allow_tf32 = config.allow_tf32",
+        "torch.backends.cudnn.benchmark = config.cudnn_benchmark",
+        'torch.set_float32_matmul_precision("high")',
+        "pin_memory=config.pin_memory",
+        "persistent_workers=config.persistent_workers",
+        "prefetch_factor=config.prefetch_factor",
+        "non_blocking=config.pin_memory",
+        "torch.cuda.OutOfMemoryError",
+        "effective_batch_sizes",
+    )
+    for fragment in required_fragments:
+        assert fragment in source
+
+
+def test_l4_profile_keeps_durable_outputs_on_drive_and_cache_on_local_ssd() -> None:
+    source = _notebook_source()
+
+    assert "scratch_root: Path" in source
+    assert 'return self.scratch_root / "cache"' in source
+    assert 'return self.root / "runs" / self.run_id' in source
+    assert '"scratch_root": str(layout.scratch_root)' in source
+
+
+def test_vehicle_detector_batches_clip_and_preserves_track_continuity() -> None:
+    import numpy as np
+
+    namespace = _notebook_runtime_namespace()
+    config = namespace["RunConfig"]().validate()  # type: ignore[operator]
+    extractor = namespace["RoiExtractor"](Path("."), config)  # type: ignore[operator]
+    model = _FakeModel(
+        [
+            _result([[10, 10, 60, 60]], [0.9], [2]),
+            _result([], [], []),
+        ]
+    )
+    extractor.vehicle_model = model
+    frames = [np.zeros((100, 100, 3), dtype=np.uint8) for _ in range(2)]
+
+    selected = extractor.select_vehicles(frames)
+
+    assert selected == [(10.0, 10.0, 60.0, 60.0)] * 2
+    assert len(model.calls) == 1
+    assert len(model.calls[0]["source"]) == 2  # type: ignore[arg-type]
+    assert model.calls[0]["batch"] == 2
+    assert model.calls[0]["half"] is True
+
+
+def test_face_detector_batches_vehicle_crops_and_restores_frame_coordinates() -> None:
+    import numpy as np
+
+    namespace = _notebook_runtime_namespace()
+    config = namespace["RunConfig"]().validate()  # type: ignore[operator]
+    extractor = namespace["RoiExtractor"](Path("."), config)  # type: ignore[operator]
+    model = _FakeModel([_result([[5, 6, 15, 16]], [0.8], [0])])
+    extractor.face_model = model
+    frames = [np.zeros((100, 100, 3), dtype=np.uint8) for _ in range(2)]
+
+    selected = extractor.select_faces(frames, [(10, 10, 80, 80), None])
+
+    assert selected == [(15.0, 16.0, 25.0, 26.0), None]
+    assert len(model.calls) == 1
+    assert len(model.calls[0]["source"]) == 1  # type: ignore[arg-type]
+    assert model.calls[0]["batch"] == 1
