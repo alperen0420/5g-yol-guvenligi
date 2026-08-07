@@ -190,6 +190,40 @@ def test_baseline_reuses_models_already_downloaded_and_verified_by_bootstrap() -
     assert prepare_models.id == "reuse_verified_repo_models"
 
 
+def test_baseline_runs_canonical_pipeline_from_repository_root() -> None:
+    module = ast.parse(_notebook_source())
+    run_baseline = next(
+        node
+        for node in module.body
+        if isinstance(node, ast.FunctionDef) and node.name == "run_baseline"
+    )
+    working_directory_block = next(
+        (
+            node
+            for node in ast.walk(run_baseline)
+            if isinstance(node, ast.With)
+            and any(
+                isinstance(item.context_expr, ast.Call)
+                and isinstance(item.context_expr.func, ast.Name)
+                and item.context_expr.func.id == "working_directory"
+                and len(item.context_expr.args) == 1
+                and isinstance(item.context_expr.args[0], ast.Name)
+                and item.context_expr.args[0].id == "repo_dir"
+                for item in node.items
+            )
+        ),
+        None,
+    )
+
+    assert working_directory_block is not None
+    assert any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "run_delivery"
+        for node in ast.walk(working_directory_block)
+    )
+
+
 def test_vehicle_detector_batches_clip_and_preserves_track_continuity() -> None:
     import numpy as np
 
