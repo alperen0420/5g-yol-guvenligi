@@ -105,7 +105,8 @@ def create_app(
             correlationId=flow.correlation_id,
         )
 
-    @app.get("/api/v1/auth/callback")
+    @app.get("/api/auth/callback")
+    @app.get("/api/v1/auth/callback", include_in_schema=False)
     async def auth_callback(code: str, state: str) -> Response:
         flow = session_store.consume_auth(state)
         if flow is None:
