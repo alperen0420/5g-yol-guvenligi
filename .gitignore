@@ -13,6 +13,7 @@ services/final_backend/final-backend.env
 .venv-backend/
 
 # Generated worktrees and local datasets
+.worktrees/
 artifacts/
 data/
 annotated/
