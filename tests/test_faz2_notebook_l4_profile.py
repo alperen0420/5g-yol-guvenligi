@@ -167,6 +167,47 @@ def test_colab_dependency_upgrade_requires_one_clean_kernel_restart() -> None:
     assert "dependency_marker.is_file()" in source
 
 
+def test_colab_repairs_tensorflow_protobuf_and_preflights_critical_imports() -> None:
+    source = _notebook_source()
+
+    assert 'COLAB_PROTOBUF_REQUIREMENT = "protobuf>=5.28.0,<7"' in source
+    assert "digest.update(COLAB_PROTOBUF_REQUIREMENT.encode())" in source
+    assert "def verify_colab_runtime_imports(repo_dir: Path) -> None:" in source
+    assert '"from google.protobuf import runtime_version"' in source
+    assert '"import tensorflow"' in source
+    assert '"import mediapipe"' in source
+    assert "verify_colab_runtime_imports(repo_dir)" in source
+
+
+def test_baseline_validation_runs_before_adapter_training() -> None:
+    module = ast.parse(_notebook_source())
+    full_run = next(
+        node
+        for node in module.body
+        if isinstance(node, ast.FunctionDef) and node.name == "run_faz2_finetune"
+    )
+    baseline_assignment = next(
+        node
+        for node in ast.walk(full_run)
+        if isinstance(node, ast.Assign)
+        and isinstance(node.value, ast.Call)
+        and isinstance(node.value.func, ast.Name)
+        and node.value.func.id == "run_baseline"
+    )
+    training_loop = next(
+        node
+        for node in ast.walk(full_run)
+        if isinstance(node, ast.For)
+        and isinstance(node.iter, ast.Call)
+        and isinstance(node.iter.func, ast.Attribute)
+        and isinstance(node.iter.func.value, ast.Name)
+        and node.iter.func.value.id == "ROI_LABELS"
+        and node.iter.func.attr == "items"
+    )
+
+    assert baseline_assignment.lineno < training_loop.lineno
+
+
 def test_baseline_reuses_models_already_downloaded_and_verified_by_bootstrap() -> None:
     module = ast.parse(_notebook_source())
     run_baseline = next(
