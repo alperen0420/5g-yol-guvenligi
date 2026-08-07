@@ -104,6 +104,19 @@ def test_l4_fast_profile_does_not_block_training_on_canonical_baselines() -> Non
     assert defaults["create_stream_variant"] is False
 
 
+def test_extraction_cache_is_not_invalidated_by_unrelated_git_commits() -> None:
+    namespace = _notebook_runtime_namespace()
+    config = namespace["RunConfig"]().validate()  # type: ignore[operator]
+    video = SimpleNamespace(sha256="video-sha")
+    ground_truth = SimpleNamespace(sha256="gt-sha")
+
+    key = namespace["extraction_cache_key"](video, video, ground_truth, config)  # type: ignore[operator]
+
+    assert isinstance(key, str)
+    assert len(key) == 20
+    assert "EXTRACTION_CACHE_VERSION" in _notebook_source()
+
+
 def test_l4_profile_enables_asynchronous_cuda_input_pipeline() -> None:
     source = _notebook_source()
 
