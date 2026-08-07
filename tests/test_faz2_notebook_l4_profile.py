@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import functools
 import json
+import shutil
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -136,13 +137,80 @@ def test_l4_profile_enables_asynchronous_cuda_input_pipeline() -> None:
         assert fragment in source
 
 
-def test_l4_profile_keeps_durable_outputs_on_drive_and_cache_on_local_ssd() -> None:
+def test_l4_profile_works_on_local_ssd_and_publishes_durable_outputs_to_drive() -> None:
     source = _notebook_source()
 
     assert "scratch_root: Path" in source
     assert 'return self.scratch_root / "cache"' in source
+    assert 'return self.scratch_root / "run"' in source
     assert 'return self.root / "runs" / self.run_id' in source
+    assert "def sync_run_to_drive(" in source
     assert '"scratch_root": str(layout.scratch_root)' in source
+
+
+def test_drive_publish_retries_transient_io_errors(monkeypatch, tmp_path: Path) -> None:
+    namespace = _notebook_runtime_namespace()
+    source = tmp_path / "source.bin"
+    destination = tmp_path / "drive" / "destination.bin"
+    source.write_bytes(b"faz2")
+    real_copy2 = shutil.copy2
+    calls = 0
+
+    def flaky_copy2(source_path: Path, destination_path: Path) -> Path:
+        nonlocal calls
+        calls += 1
+        if calls < 3:
+            raise OSError(5, "simulated Drive I/O failure")
+        return real_copy2(source_path, destination_path)
+
+    monkeypatch.setattr(shutil, "copy2", flaky_copy2)
+    namespace["publish_file_with_retry"](  # type: ignore[operator]
+        source,
+        destination,
+        attempts=3,
+        retry_delay_s=0.0,
+    )
+
+    assert calls == 3
+    assert destination.read_bytes() == b"faz2"
+
+
+def test_optional_drive_publish_does_not_abort_on_persistent_io_error(
+    monkeypatch, tmp_path: Path
+) -> None:
+    namespace = _notebook_runtime_namespace()
+    source = tmp_path / "contact-sheet.jpg"
+    source.write_bytes(b"optional")
+
+    def failed_copy2(_source_path: Path, _destination_path: Path) -> Path:
+        raise OSError(5, "simulated persistent Drive I/O failure")
+
+    monkeypatch.setattr(shutil, "copy2", failed_copy2)
+    published = namespace["publish_optional_file"](  # type: ignore[operator]
+        source,
+        tmp_path / "drive" / "contact-sheet.jpg",
+        attempts=2,
+        retry_delay_s=0.0,
+    )
+
+    assert published is False
+
+
+def test_run_tree_is_synced_from_local_scratch_to_durable_directory(tmp_path: Path) -> None:
+    namespace = _notebook_runtime_namespace()
+    layout = namespace["DriveLayout"](  # type: ignore[operator]
+        tmp_path / "drive",
+        "run-001",
+        tmp_path / "scratch",
+    )
+    layout.create()
+    artifact = layout.run_dir / "models" / "faz2_driver_adapter.pt"
+    artifact.write_bytes(b"checkpoint")
+
+    deferred = namespace["sync_run_to_drive"](layout, required=True)  # type: ignore[operator]
+
+    assert deferred == []
+    assert (layout.durable_run_dir / "models" / artifact.name).read_bytes() == b"checkpoint"
 
 
 def test_colab_dependency_install_runs_from_repo_root_with_visible_errors() -> None:
