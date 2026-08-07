@@ -157,6 +157,16 @@ def test_colab_dependency_install_runs_from_repo_root_with_visible_errors() -> N
     assert "-q" not in command_values
 
 
+def test_colab_dependency_upgrade_requires_one_clean_kernel_restart() -> None:
+    source = _notebook_source()
+
+    assert "def dependency_install_marker(repo_dir: Path) -> Path:" in source
+    assert "if not dependency_marker.is_file():" in source
+    assert 'atomic_write_text(dependency_marker, "ready\\n")' in source
+    assert "os.kill(os.getpid(), signal.SIGKILL)" in source
+    assert "dependency_marker.is_file()" in source
+
+
 def test_vehicle_detector_batches_clip_and_preserves_track_continuity() -> None:
     import numpy as np
 
