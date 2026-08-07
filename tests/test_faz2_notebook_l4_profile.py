@@ -179,6 +179,26 @@ def test_colab_repairs_tensorflow_protobuf_and_preflights_critical_imports() -> 
     assert "verify_colab_runtime_imports(repo_dir)" in source
 
 
+def test_colab_uses_gpu_onnxruntime_and_requires_cuda_provider() -> None:
+    source = _notebook_source()
+
+    assert 'COLAB_ONNXRUNTIME_REQUIREMENT = "onnxruntime-gpu==1.19.2"' in source
+    assert "digest.update(COLAB_ONNXRUNTIME_REQUIREMENT.encode())" in source
+    assert '"uninstall", "-y", "onnxruntime"' in source
+    assert '"--no-deps"' in source
+    assert "COLAB_ONNXRUNTIME_REQUIREMENT" in source
+    assert "CUDAExecutionProvider" in source
+    assert "ort.get_available_providers()" in source
+
+
+def test_baseline_emits_periodic_heartbeat_while_pipeline_runs() -> None:
+    source = _notebook_source()
+
+    assert "def stage_heartbeat(label: str, interval_s: float = 30.0):" in source
+    assert 'with stage_heartbeat(f"baseline_{quality}"):' in source
+    assert "status=running elapsed_seconds=" in source
+
+
 def test_baseline_validation_runs_before_adapter_training() -> None:
     module = ast.parse(_notebook_source())
     full_run = next(
